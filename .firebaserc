@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "moonlit-flux-s3zd3",
+    "production": "moonlit-flux-s3zd3"
+  }
+}

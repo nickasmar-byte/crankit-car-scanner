@@ -1,0 +1,17 @@
+.git/
+.gitignore
+.env
+.env.*
+*.log
+.DS_Store
+.gemini/
+.config/
+.npm/
+.android/
+.gradle/
+upload/
+.bashrc
+.bash_logout
+.profile
+.gitconfig
+.local/

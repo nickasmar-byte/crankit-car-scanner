@@ -1,0 +1,99 @@
+{
+  "entities": {
+    "ScannedVehicle": {
+      "title": "Scanned Vehicle",
+      "description": "A vehicle scanned with the CrankIt! scanner and saved to the user's personal Garage.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "make": { "type": "string", "maxLength": 60 },
+        "model": { "type": "string", "maxLength": 80 },
+        "year": { "type": "integer", "minimum": 1900, "maximum": 2030 },
+        "trim": { "type": "string", "maxLength": 80 },
+        "bodyType": { "type": "string", "maxLength": 40 },
+        "era": { "type": "string", "maxLength": 40 },
+        "estimatedValueLow": { "type": "number", "minimum": 0, "maximum": 100000000 },
+        "estimatedValueHigh": { "type": "number", "minimum": 0, "maximum": 100000000 },
+        "estimatedMarketValue": { "type": "number", "minimum": 0, "maximum": 100000000 },
+        "gtaSellValue": { "type": "number", "minimum": 0, "maximum": 100000000 },
+        "registrationCost": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "rarityTier": { "type": "string", "enum": ["Common", "Uncommon", "Rare", "Exotic", "Legendary", "Mythic"] },
+        "gtaCounterpart": { "type": "string", "maxLength": 80 },
+        "access": { "type": "string", "maxLength": 40 },
+        "security": { "type": "string", "maxLength": 40 },
+        "tracker": { "type": "string", "maxLength": 40 },
+        "modSpecialist": { "type": "string", "maxLength": 60 },
+        "speedBar": { "type": "number", "minimum": 0, "maximum": 10 },
+        "accelBar": { "type": "number", "minimum": 0, "maximum": 10 },
+        "handlingBar": { "type": "number", "minimum": 0, "maximum": 10 },
+        "brakingBar": { "type": "number", "minimum": 0, "maximum": 10 },
+        "horsepower": { "type": "number", "minimum": 0, "maximum": 5000 },
+        "zeroToSixty": { "type": "string", "maxLength": 20 },
+        "topSpeedMph": { "type": "number", "minimum": 0, "maximum": 400 },
+        "drivetrain": { "type": "string", "maxLength": 20 },
+        "engine": { "type": "string", "maxLength": 80 },
+        "seats": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "conditionPct": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "streetNotes": { "type": "string", "maxLength": 300 },
+        "scanSource": { "type": "string", "enum": ["camera_ai", "upload_ai", "street_range", "quick_lookup"] },
+        "thumbnailDataUrl": { "type": "string", "maxLength": 120000 },
+        "scanLocationName": { "type": "string", "maxLength": 120 },
+        "scanLat": { "type": "number", "minimum": -90, "maximum": 90 },
+        "scanLng": { "type": "number", "minimum": -180, "maximum": 180 },
+        "favorite": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "make", "model", "year", "trim", "bodyType", "era",
+        "estimatedMarketValue", "estimatedValueLow", "estimatedValueHigh",
+        "gtaSellValue", "registrationCost", "rarityTier", "gtaCounterpart",
+        "access", "security", "tracker", "modSpecialist",
+        "speedBar", "accelBar", "handlingBar", "brakingBar",
+        "horsepower", "zeroToSixty", "topSpeedMph", "drivetrain",
+        "engine", "seats", "conditionPct", "streetNotes",
+        "scanSource", "favorite", "createdAt"
+      ]
+    },
+    "ScannedLandmark": {
+      "title": "Scanned Landmark",
+      "description": "A real-world landmark detected via GPS and Google Places and scanned in person with CrankIt!.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "placeId": { "type": "string", "maxLength": 256 },
+        "name": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 80 },
+        "address": { "type": "string", "maxLength": 240 },
+        "googleMapsUri": { "type": "string", "maxLength": 512 },
+        "distanceMeters": { "type": "number", "minimum": 0, "maximum": 50000 },
+        "rating": { "type": "number", "minimum": 0, "maximum": 5 },
+        "userRatingCount": { "type": "integer", "minimum": 0, "maximum": 10000000 },
+        "rarityTier": { "type": "string", "enum": ["Common", "Uncommon", "Rare", "Exotic", "Legendary", "Mythic"] },
+        "discoveryPoints": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "eraBuilt": { "type": "string", "maxLength": 60 },
+        "gtaVibeTag": { "type": "string", "maxLength": 80 },
+        "spotterBrief": { "type": "string", "maxLength": 400 },
+        "scanMethod": { "type": "string", "enum": ["camera_gps", "gps_checkin"] },
+        "thumbnailDataUrl": { "type": "string", "maxLength": 120000 },
+        "favorite": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "placeId", "name", "category", "address",
+        "distanceMeters", "rating", "userRatingCount", "rarityTier",
+        "discoveryPoints", "eraBuilt", "gtaVibeTag", "spotterBrief",
+        "scanMethod", "favorite", "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/scannedVehicles/{scanId}": {
+      "schema": "ScannedVehicle",
+      "description": "Private per-user saved vehicle scans in the player's CrankIt! Garage."
+    },
+    "/scannedLandmarks/{landmarkScanId}": {
+      "schema": "ScannedLandmark",
+      "description": "Private per-user discovered real-world landmarks scanned via CrankIt! Landmark Radar."
+    }
+  }
+}

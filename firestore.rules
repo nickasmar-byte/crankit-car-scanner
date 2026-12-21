@@ -1,0 +1,266 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// Collection scannedVehicles (ID: auto-generated scanId) -> fields:
+//   ownerId: string (required, immutable, == request.auth.uid, size 1..128)
+//   make: string (required, immutable, size 1..60)
+//   model: string (required, immutable, size 1..80)
+//   year: int (required, immutable, 1900..2030)
+//   trim: string (required, immutable, size 0..80)
+//   bodyType: string (required, immutable, size 1..40)
+//   era: string (required, immutable, size 1..40)
+//   estimatedValueLow: number (required, immutable, 0..100000000)
+//   estimatedValueHigh: number (required, immutable, 0..100000000)
+//   estimatedMarketValue: number (required, immutable, 0..100000000)
+//   gtaSellValue: number (required, immutable, 0..100000000)
+//   registrationCost: number (required, immutable, 0..10000000)
+//   rarityTier: string (required, immutable, enum: Common|Uncommon|Rare|Exotic|Legendary|Mythic)
+//   gtaCounterpart: string (required, immutable, size 1..80)
+//   access: string (required, immutable, size 1..40)
+//   security: string (required, immutable, size 1..40)
+//   tracker: string (required, immutable, size 1..40)
+//   modSpecialist: string (required, immutable, size 1..60)
+//   speedBar: number (required, immutable, 0..10)
+//   accelBar: number (required, immutable, 0..10)
+//   handlingBar: number (required, immutable, 0..10)
+//   brakingBar: number (required, immutable, 0..10)
+//   horsepower: number (required, immutable, 0..5000)
+//   zeroToSixty: string (required, immutable, size 1..20)
+//   topSpeedMph: number (required, immutable, 0..400)
+//   drivetrain: string (required, immutable, size 1..20)
+//   engine: string (required, immutable, size 0..80)
+//   seats: int (required, immutable, 1..20)
+//   conditionPct: int (required, immutable, 0..100)
+//   streetNotes: string (required, immutable, size 0..300)
+//   scanSource: string (required, immutable, enum: camera_ai|upload_ai|street_range|quick_lookup)
+//   thumbnailDataUrl: string (optional, immutable, size <= 120000, JPEG data URL)
+//   scanLocationName: string (optional, immutable, size 1..120)
+//   scanLat: number (optional, immutable, -90..90, requires scanLng + scanLocationName)
+//   scanLng: number (optional, immutable, -180..180, requires scanLat + scanLocationName)
+//   favorite: bool (required, mutable by owner)
+//   createdAt: timestamp (required, immutable, == request.time on create)
+//
+// Collection scannedLandmarks (ID: auto-generated landmarkScanId) -> fields:
+//   ownerId: string (required, immutable, == request.auth.uid, size 1..128)
+//   placeId: string (required, immutable, size 1..256)
+//   name: string (required, immutable, size 1..140)
+//   category: string (required, immutable, size 1..80)
+//   address: string (required, immutable, size 1..240)
+//   googleMapsUri: string (optional, immutable, https Google Maps URL, size <= 512)
+//   distanceMeters: number (required, immutable, 0..50000)
+//   rating: number (required, immutable, 0..5)
+//   userRatingCount: int (required, immutable, 0..10000000)
+//   rarityTier: string (required, immutable, enum: Common|Uncommon|Rare|Exotic|Legendary|Mythic)
+//   discoveryPoints: int (required, immutable, 0..100000)
+//   eraBuilt: string (required, immutable, size 0..60)
+//   gtaVibeTag: string (required, immutable, size 0..80)
+//   spotterBrief: string (required, immutable, size 0..400)
+//   scanMethod: string (required, immutable, enum: camera_gps|gps_checkin)
+//   thumbnailDataUrl: string (optional, immutable, size <= 120000, JPEG data URL)
+//   favorite: bool (required, mutable by owner)
+//   createdAt: timestamp (required, immutable, == request.time on create)
+//
+// Access Matrix:
+// Collection scannedVehicles ->
+//   get/list: owner only (resource.data.ownerId == request.auth.uid)
+//   create: authenticated owner (request.resource.data.ownerId == request.auth.uid, favorite == false, createdAt == request.time)
+//   update: owner only -> mutable fields: ['favorite'] only; all telemetry and ownership fields immutable
+//   delete: owner only (resource.data.ownerId == request.auth.uid)
+//
+// Collection scannedLandmarks ->
+//   get/list: owner only (resource.data.ownerId == request.auth.uid)
+//   create: authenticated owner (request.resource.data.ownerId == request.auth.uid, favorite == false, createdAt == request.time)
+//   update: owner only -> mutable fields: ['favorite'] only; all discovery and ownership fields immutable
+//   delete: owner only (resource.data.ownerId == request.auth.uid)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNumberInRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isIntInRange(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    function isValidThumbnail(data) {
+      return !('thumbnailDataUrl' in data)
+        || (data.thumbnailDataUrl is string
+          && data.thumbnailDataUrl.size() <= 120000
+          && data.thumbnailDataUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$'));
+    }
+
+    function isValidGoogleMapsUri(data) {
+      return !('googleMapsUri' in data)
+        || (data.googleMapsUri is string
+          && data.googleMapsUri.size() <= 512
+          && (data.googleMapsUri.matches('^https://maps[.]google[.]com/.*')
+            || data.googleMapsUri.matches('^https://www[.]google[.]com/maps/.*')));
+    }
+
+    function isValidScanGeoTag(data) {
+      let hasName = 'scanLocationName' in data;
+      let hasLat = 'scanLat' in data;
+      let hasLng = 'scanLng' in data;
+      return (!hasName || isNonEmptyString(data.scanLocationName, 120))
+        && (hasLat == hasLng)
+        && (!hasLat || (hasName
+          && isNumberInRange(data.scanLat, -90, 90)
+          && isNumberInRange(data.scanLng, -180, 180)));
+    }
+
+    function isValidScannedVehicle(data) {
+      return data.keys().hasAll([
+          'ownerId', 'make', 'model', 'year', 'trim', 'bodyType', 'era',
+          'estimatedValueLow', 'estimatedValueHigh', 'estimatedMarketValue',
+          'gtaSellValue', 'registrationCost', 'rarityTier', 'gtaCounterpart',
+          'access', 'security', 'tracker', 'modSpecialist',
+          'speedBar', 'accelBar', 'handlingBar', 'brakingBar',
+          'horsepower', 'zeroToSixty', 'topSpeedMph', 'drivetrain',
+          'engine', 'seats', 'conditionPct', 'streetNotes',
+          'scanSource', 'favorite', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'make', 'model', 'year', 'trim', 'bodyType', 'era',
+          'estimatedValueLow', 'estimatedValueHigh', 'estimatedMarketValue',
+          'gtaSellValue', 'registrationCost', 'rarityTier', 'gtaCounterpart',
+          'access', 'security', 'tracker', 'modSpecialist',
+          'speedBar', 'accelBar', 'handlingBar', 'brakingBar',
+          'horsepower', 'zeroToSixty', 'topSpeedMph', 'drivetrain',
+          'engine', 'seats', 'conditionPct', 'streetNotes',
+          'scanSource', 'thumbnailDataUrl', 'scanLocationName',
+          'scanLat', 'scanLng', 'favorite', 'createdAt'
+        ])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.make, 60)
+        && isNonEmptyString(data.model, 80)
+        && isIntInRange(data.year, 1900, 2030)
+        && isBoundedString(data.trim, 80)
+        && isNonEmptyString(data.bodyType, 40)
+        && isNonEmptyString(data.era, 40)
+        && isNumberInRange(data.estimatedValueLow, 0, 100000000)
+        && isNumberInRange(data.estimatedValueHigh, 0, 100000000)
+        && isNumberInRange(data.estimatedMarketValue, 0, 100000000)
+        && data.estimatedValueLow <= data.estimatedMarketValue
+        && data.estimatedMarketValue <= data.estimatedValueHigh
+        && isNumberInRange(data.gtaSellValue, 0, 100000000)
+        && isNumberInRange(data.registrationCost, 0, 10000000)
+        && data.rarityTier in ['Common', 'Uncommon', 'Rare', 'Exotic', 'Legendary', 'Mythic']
+        && isNonEmptyString(data.gtaCounterpart, 80)
+        && isNonEmptyString(data.access, 40)
+        && isNonEmptyString(data.security, 40)
+        && isNonEmptyString(data.tracker, 40)
+        && isNonEmptyString(data.modSpecialist, 60)
+        && isNumberInRange(data.speedBar, 0, 10)
+        && isNumberInRange(data.accelBar, 0, 10)
+        && isNumberInRange(data.handlingBar, 0, 10)
+        && isNumberInRange(data.brakingBar, 0, 10)
+        && isNumberInRange(data.horsepower, 0, 5000)
+        && isNonEmptyString(data.zeroToSixty, 20)
+        && isNumberInRange(data.topSpeedMph, 0, 400)
+        && isNonEmptyString(data.drivetrain, 20)
+        && isBoundedString(data.engine, 80)
+        && isIntInRange(data.seats, 1, 20)
+        && isIntInRange(data.conditionPct, 0, 100)
+        && isBoundedString(data.streetNotes, 300)
+        && data.scanSource in ['camera_ai', 'upload_ai', 'street_range', 'quick_lookup']
+        && data.favorite is bool
+        && data.createdAt is timestamp
+        && isValidThumbnail(data)
+        && isValidScanGeoTag(data);
+    }
+
+    function isValidScannedLandmark(data) {
+      return data.keys().hasAll([
+          'ownerId', 'placeId', 'name', 'category', 'address',
+          'distanceMeters', 'rating', 'userRatingCount', 'rarityTier',
+          'discoveryPoints', 'eraBuilt', 'gtaVibeTag', 'spotterBrief',
+          'scanMethod', 'favorite', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'placeId', 'name', 'category', 'address',
+          'googleMapsUri', 'distanceMeters', 'rating', 'userRatingCount',
+          'rarityTier', 'discoveryPoints', 'eraBuilt', 'gtaVibeTag',
+          'spotterBrief', 'scanMethod', 'thumbnailDataUrl', 'favorite',
+          'createdAt'
+        ])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.placeId, 256)
+        && data.placeId.matches('^[A-Za-z0-9_-]+$')
+        && isNonEmptyString(data.name, 140)
+        && isNonEmptyString(data.category, 80)
+        && isNonEmptyString(data.address, 240)
+        && isNumberInRange(data.distanceMeters, 0, 50000)
+        && isNumberInRange(data.rating, 0, 5)
+        && isIntInRange(data.userRatingCount, 0, 10000000)
+        && data.rarityTier in ['Common', 'Uncommon', 'Rare', 'Exotic', 'Legendary', 'Mythic']
+        && isIntInRange(data.discoveryPoints, 0, 100000)
+        && isBoundedString(data.eraBuilt, 60)
+        && isBoundedString(data.gtaVibeTag, 80)
+        && isBoundedString(data.spotterBrief, 400)
+        && data.scanMethod in ['camera_gps', 'gps_checkin']
+        && data.favorite is bool
+        && data.createdAt is timestamp
+        && isValidGoogleMapsUri(data)
+        && isValidThumbnail(data);
+    }
+
+    match /scannedVehicles/{scanId} {
+      allow get, list: if isDocOwner();
+
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.favorite == false
+        && request.resource.data.createdAt == request.time
+        && isValidScannedVehicle(request.resource.data);
+
+      allow update: if isDocOwner()
+        && isValidScannedVehicle(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['favorite']);
+
+      allow delete: if isDocOwner();
+    }
+
+    match /scannedLandmarks/{landmarkScanId} {
+      allow get, list: if isDocOwner();
+
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.favorite == false
+        && request.resource.data.createdAt == request.time
+        && isValidScannedLandmark(request.resource.data);
+
+      allow update: if isDocOwner()
+        && isValidScannedLandmark(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['favorite']);
+
+      allow delete: if isDocOwner();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

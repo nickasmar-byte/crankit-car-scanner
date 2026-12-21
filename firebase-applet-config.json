@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyAKp9x64ZEeF9VqxWAot08Rfozg5fAgBnE",
+  "appId": "1:464262783406:web:aa61460e607c281548a83f",
+  "authDomain": "moonlit-flux-s3zd3.firebaseapp.com",
+  "messagingSenderId": "464262783406",
+  "projectId": "moonlit-flux-s3zd3",
+  "projectNumber": "464262783406",
+  "storageBucket": "moonlit-flux-s3zd3.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "waink-scanner-db"
+}
