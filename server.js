@@ -1,6 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { GoogleAuth } from 'google-auth-library';
 import {
   compositeCarOntoStudio,
   readStudioCacheFromGcs,
@@ -750,7 +751,7 @@ function normalizeVehicle(raw, scanSource) {
   };
 }
 
-async function callGeminiAppraisal({ apiKey, imageDataUrl, quickQuery }) {
+async function callGeminiAppraisal({ req, headerKey, imageDataUrl, quickQuery }) {
   const parts = [];
   if (imageDataUrl) {
     const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(imageDataUrl);
@@ -813,7 +814,190 @@ Otherwise return ONLY valid JSON with: detected: true, make, model, year, trim, 
     });
   }
 
-  return runGeminiJson(apiKey, parts);
+  return runVisionJson({ req, headerKey, parts });
+}
+
+const vertexAuth = new GoogleAuth({
+  scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+});
+
+function getVertexConfig() {
+  const project = (
+    process.env.VERTEX_PROJECT_ID ||
+    process.env.GOOGLE_CLOUD_PROJECT ||
+    ''
+  ).trim();
+  if (!project) return null;
+  const location = (process.env.VERTEX_LOCATION || 'global').trim() || 'global';
+  return { project, location };
+}
+
+function isSharedVisionConfigured() {
+  return Boolean(getVertexConfig() || (process.env.GEMINI_API_KEY || '').trim());
+}
+
+function parseGeminiJsonPayload(payload) {
+  const respParts = payload?.candidates?.[0]?.content?.parts || [];
+  const textPart =
+    [...respParts].reverse().find((p) => typeof p?.text === 'string' && !p.thought) ||
+    respParts.find((p) => typeof p?.text === 'string');
+  const rawText = textPart?.text;
+  if (!rawText) {
+    throw new Error('Empty response from Vision AI.');
+  }
+  const cleaned = rawText
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  return JSON.parse(cleaned);
+}
+
+async function runVertexJson(parts) {
+  const cfg = getVertexConfig();
+  if (!cfg) {
+    throw new Error('Vertex AI is not configured on this server.');
+  }
+
+  const client = await vertexAuth.getClient();
+  const tokenResp = await client.getAccessToken();
+  const accessToken = typeof tokenResp === 'string' ? tokenResp : tokenResp?.token;
+  if (!accessToken) {
+    throw new Error('Unable to acquire Google Cloud access token for Vertex AI.');
+  }
+
+  const host =
+    cfg.location === 'global'
+      ? 'aiplatform.googleapis.com'
+      : `${cfg.location}-aiplatform.googleapis.com`;
+
+  const vertexModels = [
+    'gemini-3.5-flash-lite',
+    'gemini-3.5-flash',
+    'gemini-3.1-flash-lite',
+    'gemini-3.8-flash',
+    'gemini-3-flash-preview',
+  ];
+
+  let lastError = null;
+  for (const modelName of vertexModels) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 22000);
+    try {
+      const url = `https://${host}/v1/projects/${encodeURIComponent(
+        cfg.project
+      )}/locations/${encodeURIComponent(
+        cfg.location
+      )}/publishers/google/models/${encodeURIComponent(modelName)}:generateContent`;
+
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+          },
+        }),
+      });
+
+      if (!resp.ok) {
+        const errText = await resp.text().catch(() => '');
+        let parsedMsg = errText;
+        try {
+          const errJson = JSON.parse(errText);
+          parsedMsg = errJson?.error?.message || errText;
+        } catch {
+          // keep raw errText
+        }
+        const err = new Error(
+          `Vertex Vision (${modelName}, ${resp.status}): ${parsedMsg.slice(0, 180)}`
+        );
+        err.status = resp.status;
+        lastError = err;
+        if (resp.status === 404 || resp.status === 429 || resp.status === 503) {
+          continue;
+        }
+        throw err;
+      }
+
+      const payload = await resp.json();
+      return parseGeminiJsonPayload(payload);
+    } catch (err) {
+      lastError = err;
+      const status = typeof err === 'object' && err !== null ? err.status : undefined;
+      if (status === 404 || status === 429 || status === 503) {
+        continue;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  throw lastError || new Error('No compatible Vertex AI Gemini Vision model responded.');
+}
+
+async function runVisionJson({ req, headerKey, parts }) {
+  const hasVertex = Boolean(getVertexConfig());
+  const serverApiKey = (process.env.GEMINI_API_KEY || '').trim();
+
+  // If the user explicitly provided their own AI Studio API key, try it first;
+  // if that key returns 402 (depleted prepayment credits) and Vertex AI is enabled,
+  // seamlessly fall back to Vertex AI so scans never break on stale cached keys.
+  if (headerKey) {
+    try {
+      return await runGeminiJson(headerKey, parts);
+    } catch (err) {
+      const status = typeof err === 'object' && err !== null ? err.status : undefined;
+      if ((status === 402 || status === 429) && hasVertex) {
+        const limit = checkSharedScanRateLimit(req);
+        if (!limit.allowed) {
+          const rlErr = new Error(
+            'Shared scanner hourly limit reached. Try again shortly.'
+          );
+          rlErr.status = 429;
+          rlErr.retryAfterSec = limit.retryAfterSec;
+          throw rlErr;
+        }
+        return runVertexJson(parts);
+      }
+      throw err;
+    }
+  }
+
+  if (hasVertex) {
+    const limit = checkSharedScanRateLimit(req);
+    if (!limit.allowed) {
+      const rlErr = new Error(
+        'Shared scanner hourly limit reached. Try again shortly or add your own Gemini key in Settings.'
+      );
+      rlErr.status = 429;
+      rlErr.retryAfterSec = limit.retryAfterSec;
+      throw rlErr;
+    }
+    return runVertexJson(parts);
+  }
+
+  if (serverApiKey) {
+    const limit = checkSharedScanRateLimit(req);
+    if (!limit.allowed) {
+      const rlErr = new Error(
+        'Shared scanner hourly limit reached. Try again shortly or add your own Gemini key in Settings.'
+      );
+      rlErr.status = 429;
+      rlErr.retryAfterSec = limit.retryAfterSec;
+      throw rlErr;
+    }
+    return runGeminiJson(serverApiKey, parts);
+  }
+
+  const err = new Error('NEEDS_API_KEY');
+  throw err;
 }
 
 async function runGeminiJson(apiKey, parts) {
@@ -872,20 +1056,7 @@ async function runGeminiJson(apiKey, parts) {
       }
 
       const payload = await resp.json();
-      const respParts = payload?.candidates?.[0]?.content?.parts || [];
-      const textPart =
-        [...respParts].reverse().find((p) => typeof p?.text === 'string' && !p.thought) ||
-        respParts.find((p) => typeof p?.text === 'string');
-      const rawText = textPart?.text;
-      if (!rawText) {
-        throw new Error('Empty response from Vision AI.');
-      }
-      const cleaned = rawText
-        .replace(/^```json\s*/i, '')
-        .replace(/^```\s*/i, '')
-        .replace(/\s*```$/i, '')
-        .trim();
-      return JSON.parse(cleaned);
+      return parseGeminiJsonPayload(payload);
     } finally {
       clearTimeout(timer);
     }
@@ -999,7 +1170,7 @@ app.get('/api/health', (_req, res) => {
 
 app.get('/api/config', (_req, res) => {
   res.json({
-    aiVisionConfigured: Boolean(process.env.GEMINI_API_KEY),
+    aiVisionConfigured: isSharedVisionConfigured(),
     landmarkRadarConfigured: Boolean(process.env.GOOGLE_MAPS_API_KEY),
   });
 });
@@ -1650,36 +1821,27 @@ app.post('/api/scan-landmark', async (req, res) => {
       typeof req.headers['x-gemini-api-key'] === 'string'
         ? req.headers['x-gemini-api-key'].trim()
         : '';
-    const usingSharedKey = !headerKey && Boolean(process.env.GEMINI_API_KEY);
-    const apiKey = (headerKey || process.env.GEMINI_API_KEY || '').trim();
+    const visionAvailable = Boolean(headerKey || isSharedVisionConfigured());
 
-    if (apiKey && typeof imageDataUrl === 'string' && imageDataUrl.startsWith('data:image/')) {
-      if (usingSharedKey) {
-        const limit = checkSharedScanRateLimit(req);
-        if (!limit.allowed) {
-          res.setHeader('Retry-After', String(limit.retryAfterSec));
-          return res.status(429).json({
-            status: 'error',
-            message:
-              'Shared scanner hourly limit reached. Try again shortly or add your own free Gemini key in Settings for unlimited scans.',
-          });
-        }
-      }
+    if (visionAvailable && typeof imageDataUrl === 'string' && imageDataUrl.startsWith('data:image/')) {
       const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(imageDataUrl);
       if (!match) {
         return res.status(400).json({ status: 'error', message: 'Invalid camera frame payload.' });
       }
 
       try {
-        const aiRes = await runGeminiJson(apiKey, [
-          {
-            inlineData: {
-              mimeType: match[1],
-              data: match[2],
+        const aiRes = await runVisionJson({
+          req,
+          headerKey,
+          parts: [
+            {
+              inlineData: {
+                mimeType: match[1],
+                data: match[2],
+              },
             },
-          },
-          {
-            text: `You are CrankIt!, a real-world landmark discovery scanner styled after an open-world street spotter app.
+            {
+              text: `You are CrankIt!, a real-world landmark discovery scanner styled after an open-world street spotter app.
 The user's GPS is near this real landmark: "${name}" (category: ${category}).
 Look at the live camera photo:
 1. Decide if the camera appears to be pointed at a real outdoor landmark, building, sign, bridge, monument, venue, sculpture, park, or scenic view (as opposed to an indoor wall, floor, keyboard, or covered lens). If it clearly does NOT show a landmark/outdoor site/venue, return ONLY JSON:
@@ -1693,8 +1855,9 @@ Look at the live camera photo:
   "gtaVibeTag": "Fun street-spotter counterpart vibe name (max 4 words)",
   "spotterBrief": "Two punchy, informative sentences about why this spot is iconic in CrankIt! street spotter tone."
 }`,
-          },
-        ]);
+            },
+          ],
+        });
 
         if (aiRes?.verified === false) {
           return res.json({
@@ -1742,11 +1905,18 @@ Look at the live camera photo:
             message: 'Gemini API key was rejected. Check your key in Vision Settings.',
           });
         }
+        if (err && typeof err === 'object' && err.status === 429 && err.retryAfterSec) {
+          res.setHeader('Retry-After', String(err.retryAfterSec));
+          return res.status(429).json({
+            status: 'error',
+            message: err.message,
+          });
+        }
         throw err;
       }
     }
 
-    // GPS Proximity Check-In fallback when no Gemini API key is configured
+    // GPS Proximity Check-In fallback when no Vision backend is configured
     return res.json({
       status: 'ok',
       landmark: {
@@ -1794,8 +1964,7 @@ app.post('/api/scan', async (req, res) => {
       typeof req.headers['x-gemini-api-key'] === 'string'
         ? req.headers['x-gemini-api-key'].trim()
         : '';
-    const usingSharedKey = !headerKey && Boolean(process.env.GEMINI_API_KEY);
-    const apiKey = (headerKey || process.env.GEMINI_API_KEY || '').trim();
+    const visionAvailable = Boolean(headerKey || isSharedVisionConfigured());
 
     if (typeof quickQuery === 'string' && quickQuery.trim()) {
       const q = quickQuery.trim().toLowerCase();
@@ -1807,27 +1976,20 @@ app.post('/api/scan', async (req, res) => {
           `${v.make} ${v.model}`.toLowerCase().includes(q)
       );
 
-      if (localMatch && !apiKey) {
+      if (localMatch && !visionAvailable) {
         return res.json({
           status: 'ok',
           vehicle: normalizeVehicle(localMatch, 'quick_lookup'),
         });
       }
 
-      if (apiKey) {
-        if (usingSharedKey) {
-          const limit = checkSharedScanRateLimit(req);
-          if (!limit.allowed) {
-            res.setHeader('Retry-After', String(limit.retryAfterSec));
-            return res.status(429).json({
-              status: 'error',
-              message:
-                'Shared scanner hourly limit reached. Try again shortly or add your own free Gemini key in Settings for unlimited lookups.',
-            });
-          }
-        }
+      if (visionAvailable) {
         try {
-          const aiRes = await callGeminiAppraisal({ apiKey, quickQuery: quickQuery.trim() });
+          const aiRes = await callGeminiAppraisal({
+            req,
+            headerKey,
+            quickQuery: quickQuery.trim(),
+          });
           if (aiRes?.detected === false) {
             if (localMatch) {
               return res.json({
@@ -1857,6 +2019,13 @@ app.post('/api/scan', async (req, res) => {
               message: 'Your Gemini API key was rejected. Check or update it in Vision Settings.',
             });
           }
+          if (err && typeof err === 'object' && err.status === 429 && err.retryAfterSec) {
+            res.setHeader('Retry-After', String(err.retryAfterSec));
+            return res.status(429).json({
+              status: 'error',
+              message: err.message,
+            });
+          }
           throw err;
         }
       }
@@ -1875,27 +2044,16 @@ app.post('/api/scan', async (req, res) => {
           message: 'Photo uploads are disabled. Scan vehicles live through your camera.',
         });
       }
-      if (!apiKey) {
+      if (!visionAvailable) {
         return res.json({
           status: 'needs_api_key',
           message:
             'Connect a free Gemini API key in Vision Settings to identify real cars live through your camera, or use Quick Lookup / Street Range.',
         });
       }
-      if (usingSharedKey) {
-        const limit = checkSharedScanRateLimit(req);
-        if (!limit.allowed) {
-          res.setHeader('Retry-After', String(limit.retryAfterSec));
-          return res.status(429).json({
-            status: 'error',
-            message:
-              'Shared scanner hourly limit reached. Try again shortly or add your own free Gemini key in Settings for unlimited scans.',
-          });
-        }
-      }
 
       try {
-        const aiRes = await callGeminiAppraisal({ apiKey, imageDataUrl });
+        const aiRes = await callGeminiAppraisal({ req, headerKey, imageDataUrl });
         if (!aiRes || aiRes.detected === false) {
           return res.json({
             status: 'no_vehicle',
@@ -1913,6 +2071,13 @@ app.post('/api/scan', async (req, res) => {
           return res.json({
             status: 'invalid_api_key',
             message: 'Gemini API key was rejected. Double-check your key in Vision Settings.',
+          });
+        }
+        if (err && typeof err === 'object' && err.status === 429 && err.retryAfterSec) {
+          res.setHeader('Retry-After', String(err.retryAfterSec));
+          return res.status(429).json({
+            status: 'error',
+            message: err.message,
           });
         }
         throw err;
