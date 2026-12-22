@@ -84,6 +84,54 @@
         "discoveryPoints", "eraBuilt", "gtaVibeTag", "spotterBrief",
         "scanMethod", "favorite", "createdAt"
       ]
+    },
+    "UserProfile": {
+      "title": "Public User Garage Profile",
+      "description": "Shareable summary of a user's CrankIt! Garage, unique Friend Code, mastered brands, and recent scanned vehicles.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "photoURL": { "type": "string", "maxLength": 512 },
+        "friendCode": { "type": "string", "pattern": "^CRK-[A-Z2-9]{6}$" },
+        "isPublic": { "type": "boolean" },
+        "vehicleCount": { "type": "integer", "minimum": 0, "maximum": 10000 },
+        "landmarkCount": { "type": "integer", "minimum": 0, "maximum": 10000 },
+        "totalGarageValue": { "type": "number", "minimum": 0, "maximum": 10000000000 },
+        "trophiesUnlocked": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "masteredBrands": { "type": "array", "maxItems": 40 },
+        "recentVehicles": { "type": "array", "maxItems": 12 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "displayName", "friendCode", "isPublic",
+        "vehicleCount", "landmarkCount", "totalGarageValue",
+        "trophiesUnlocked", "masteredBrands", "recentVehicles",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "FriendCode": {
+      "title": "Unique Friend Code Index",
+      "description": "Maps a unique CRK-XXXXXX code to its owner UID for exact lookup without allowing user enumeration.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "friendCode": { "type": "string", "pattern": "^CRK-[A-Z2-9]{6}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "friendCode", "createdAt"]
+    },
+    "FriendEntry": {
+      "title": "Friend Connection",
+      "description": "Private per-user friend link storing a followed spotter's UID and Friend Code.",
+      "type": "object",
+      "properties": {
+        "friendUid": { "type": "string", "maxLength": 128 },
+        "friendCode": { "type": "string", "pattern": "^CRK-[A-Z2-9]{6}$" },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["friendUid", "friendCode", "addedAt"]
     }
   },
   "firestore": {
@@ -94,6 +142,18 @@
     "/scannedLandmarks/{landmarkScanId}": {
       "schema": "ScannedLandmark",
       "description": "Private per-user discovered real-world landmarks scanned via CrankIt! Landmark Radar."
+    },
+    "/userProfiles/{uid}": {
+      "schema": "UserProfile",
+      "description": "Owner-writable public Garage profile readable by exact UID when isPublic is true (list denied)."
+    },
+    "/friendCodes/{code}": {
+      "schema": "FriendCode",
+      "description": "Exact-get lookup table from CRK-XXXXXX friend code to owner UID (list denied)."
+    },
+    "/users/{uid}/friends/{friendUid}": {
+      "schema": "FriendEntry",
+      "description": "Owner-only subcollection of added CrankIt! friends."
     }
   }
 }

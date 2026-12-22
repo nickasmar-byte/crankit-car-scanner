@@ -2,13 +2,18 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Award,
   Car,
+  Check,
+  Copy,
   ExternalLink,
   Landmark,
   LogOut,
   MapPin,
+  Share2,
   Star,
   Trash2,
   Trophy,
+  UserPlus,
+  Users,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type {
@@ -16,20 +21,28 @@ import type {
   RarityTier,
   SavedLandmark,
   SavedVehicle,
+  UserProfile,
 } from '../types';
 import {
   computeAllBrandProgress,
   computeBrandProgressForMake,
   type BrandAchievementProgress,
 } from '../data/usBrandModels';
-import { formatUsd, rarityClassName } from '../utils/format';
+import { formatCompactUsd, formatUsd, rarityClassName } from '../utils/format';
+import {
+  buildGarageShareMessage,
+  buildGarageShareUrl,
+} from '../utils/social';
 import { triggerHaptic } from '../sound';
 import { ReadoutCard } from './ReadoutCard';
 import { LandmarkReadoutCard } from './LandmarkReadoutCard';
 import { BrandChecklistModal } from './BrandChecklistModal';
+import { PublicGarageModal } from './PublicGarageModal';
 
 interface GarageViewProps {
   user: User | null;
+  userProfile: UserProfile | null;
+  friendProfiles: UserProfile[];
   vehicles: SavedVehicle[];
   landmarks: SavedLandmark[];
   loading: boolean;
@@ -41,6 +54,8 @@ interface GarageViewProps {
   onDelete: (v: SavedVehicle) => void;
   onToggleLandmarkFavorite: (l: SavedLandmark) => void;
   onDeleteLandmark: (l: SavedLandmark) => void;
+  onAddFriendByCode: (code: string) => Promise<{ ok: boolean; message: string }>;
+  onRemoveFriend: (friendUid: string) => Promise<void>;
   onBackToScanner: () => void;
 }
 
@@ -53,7 +68,7 @@ const RARITY_RANK: Record<RarityTier, number> = {
   Mythic: 6,
 };
 
-type SectionKey = 'vehicles' | 'landmarks' | 'trophies';
+type SectionKey = 'vehicles' | 'landmarks' | 'trophies' | 'friends';
 type FilterKey = 'all' | 'starred' | 'exotic' | 'muscle' | 'utility';
 type SortKey = 'newest' | 'value' | 'speed';
 
@@ -61,6 +76,8 @@ const LONG_PRESS_MS = 450;
 
 export const GarageView: React.FC<GarageViewProps> = ({
   user,
+  userProfile,
+  friendProfiles,
   vehicles,
   landmarks,
   loading,
@@ -72,6 +89,8 @@ export const GarageView: React.FC<GarageViewProps> = ({
   onDelete,
   onToggleLandmarkFavorite,
   onDeleteLandmark,
+  onAddFriendByCode,
+  onRemoveFriend,
   onBackToScanner,
 }) => {
   const [section, setSection] = useState<SectionKey>('vehicles');
@@ -82,6 +101,17 @@ export const GarageView: React.FC<GarageViewProps> = ({
   const [activeChecklistBrandId, setActiveChecklistBrandId] = useState<string | null>(null);
   const [pressingCardId, setPressingCardId] = useState<string | null>(null);
   const [showAllBrands, setShowAllBrands] = useState<boolean>(false);
+
+  // Share My Garage & Friends UI state
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState<boolean>(false);
+  const [friendCodeDraft, setFriendCodeDraft] = useState<string>('');
+  const [addingFriend, setAddingFriend] = useState<boolean>(false);
+  const [friendFeedback, setFriendFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const [inspectingProfile, setInspectingProfile] = useState<UserProfile | null>(null);
 
   const pressTimerRef = useRef<number | null>(null);
   const pressOriginRef = useRef<{ x: number; y: number } | null>(null);
@@ -152,6 +182,84 @@ export const GarageView: React.FC<GarageViewProps> = ({
     });
   }, [landmarks]);
 
+  // Aggregate newest scans across all added friends
+  const recentFriendFeed = useMemo(() => {
+    const items: Array<{
+      friend: UserProfile;
+      car: UserProfile['recentVehicles'][number];
+    }> = [];
+    for (const friend of friendProfiles) {
+      for (const car of friend.recentVehicles.slice(0, 4)) {
+        items.push({ friend, car });
+      }
+    }
+    return items
+      .sort(
+        (a, b) =>
+          (Date.parse(b.car.createdAtIso || '') || 0) -
+          (Date.parse(a.car.createdAtIso || '') || 0)
+      )
+      .slice(0, 12);
+  }, [friendProfiles]);
+
+  const sortedFriends = useMemo(() => {
+    return [...friendProfiles].sort(
+      (a, b) => b.totalGarageValue - a.totalGarageValue
+    );
+  }, [friendProfiles]);
+
+  const handleShareMyGarage = async () => {
+    if (!userProfile) return;
+    const text = buildGarageShareMessage(userProfile);
+    const url = buildGarageShareUrl(userProfile.friendCode);
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `${userProfile.displayName}'s CrankIt! Garage`,
+          text,
+          url,
+        });
+        return;
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(text);
+      setShareFeedback('Garage link & app download copied!');
+      setTimeout(() => setShareFeedback(null), 2400);
+    } catch {
+      setShareFeedback(url);
+      setTimeout(() => setShareFeedback(null), 3500);
+    }
+  };
+
+  const handleCopyFriendCode = async () => {
+    if (!userProfile?.friendCode) return;
+    try {
+      await navigator.clipboard.writeText(userProfile.friendCode);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSubmitFriendCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!friendCodeDraft.trim() || addingFriend) return;
+    setAddingFriend(true);
+    setFriendFeedback(null);
+    const res = await onAddFriendByCode(friendCodeDraft.trim());
+    setFriendFeedback({ ok: res.ok, text: res.message });
+    if (res.ok) {
+      setFriendCodeDraft('');
+    }
+    setAddingFriend(false);
+  };
+
   const cancelLongPress = () => {
     if (pressTimerRef.current !== null) {
       window.clearTimeout(pressTimerRef.current);
@@ -195,7 +303,19 @@ export const GarageView: React.FC<GarageViewProps> = ({
       {/* One UI Signature Top Viewing Area */}
       <header className="oneui-garage-hero">
         <div className="garage-top-row">
-          <div className="garage-top-spacer" />
+          {user && userProfile ? (
+            <button
+              type="button"
+              id="btn-share-my-garage"
+              className="oneui-pill-blue-sm"
+              onClick={handleShareMyGarage}
+            >
+              <Share2 size={13} /> Share My Garage
+            </button>
+          ) : (
+            <div className="garage-top-spacer" />
+          )}
+
           <div className="garage-profile-actions">
             {user ? (
               <>
@@ -234,17 +354,25 @@ export const GarageView: React.FC<GarageViewProps> = ({
           </div>
         </div>
 
+        {shareFeedback && (
+          <div className="share-garage-feedback" role="status">
+            <Check size={14} /> {shareFeedback}
+          </div>
+        )}
+
         <div className="garage-viewing-title">
           <h1 className="oneui-page-title">
             {section === 'vehicles'
               ? 'My Garage'
               : section === 'landmarks'
               ? 'Landmarks'
-              : 'Trophies'}
+              : section === 'trophies'
+              ? 'Trophies'
+              : 'Friends'}
           </h1>
           <p className="oneui-page-subtitle">
             {!user
-              ? 'Sign in to sync scanned vehicles, landmarks & brand achievements'
+              ? 'Sign in to sync scanned vehicles, landmarks, trophies & friends'
               : section === 'vehicles'
               ? `${vehicles.length} ${
                   vehicles.length === 1 ? 'vehicle' : 'vehicles'
@@ -253,7 +381,13 @@ export const GarageView: React.FC<GarageViewProps> = ({
               ? `${landmarks.length} ${
                   landmarks.length === 1 ? 'landmark' : 'landmarks'
                 } discovered · ${totalPoints.toLocaleString()} PTS`
-              : `${unlockedBrands.length} of ${allBrandProgress.length} USA brands mastered`}
+              : section === 'trophies'
+              ? `${unlockedBrands.length} of ${allBrandProgress.length} USA brands mastered`
+              : `${friendProfiles.length} ${
+                  friendProfiles.length === 1 ? 'friend' : 'friends'
+                } linked${
+                  userProfile ? ` · Your code: ${userProfile.friendCode}` : ''
+                }`}
           </p>
         </div>
 
@@ -288,6 +422,16 @@ export const GarageView: React.FC<GarageViewProps> = ({
               onClick={() => setSection('trophies')}
             >
               <Trophy size={14} /> Trophies ({unlockedBrands.length})
+            </button>
+            <button
+              type="button"
+              id="tab-garage-friends"
+              className={`garage-segment-pill ${
+                section === 'friends' ? 'active' : ''
+              }`}
+              onClick={() => setSection('friends')}
+            >
+              <Users size={14} /> Friends ({friendProfiles.length})
             </button>
           </div>
         )}
@@ -618,7 +762,7 @@ export const GarageView: React.FC<GarageViewProps> = ({
             ))}
           </div>
         )
-      ) : (
+      ) : section === 'trophies' ? (
         /* TROPHIES & USA BRAND CHECKLISTS TAB */
         <div className="trophies-section">
           {unlockedBrands.length > 0 && (
@@ -742,6 +886,227 @@ export const GarageView: React.FC<GarageViewProps> = ({
             )}
           </div>
         </div>
+      ) : (
+        /* FRIENDS & UNIQUE FRIEND CODE TAB */
+        <div className="friends-section">
+          {/* Your Friend Code & Share Garage Card */}
+          <section className="friend-code-hero-card">
+            <div className="friend-code-hero-top">
+              <div>
+                <span className="garage-eyebrow">YOUR UNIQUE FRIEND CODE</span>
+                <div className="friend-code-display">
+                  {userProfile?.friendCode || 'Generating...'}
+                </div>
+              </div>
+              <button
+                type="button"
+                id="btn-copy-friend-code"
+                className="oneui-pill-glass-sm"
+                onClick={handleCopyFriendCode}
+                disabled={!userProfile?.friendCode}
+              >
+                {copiedCode ? (
+                  <>
+                    <Check size={13} /> Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy size={13} /> Copy Code
+                  </>
+                )}
+              </button>
+            </div>
+            <p className="friend-code-help">
+              Share your code or Garage link so friends can track your latest car
+              scans, total fleet value, and download CrankIt! if they don&apos;t
+              have it yet.
+            </p>
+            <div className="friend-code-actions">
+              <button
+                type="button"
+                className="oneui-cta-primary"
+                onClick={handleShareMyGarage}
+                disabled={!userProfile}
+              >
+                <Share2 size={16} /> Share My Garage
+              </button>
+              {userProfile && (
+                <button
+                  type="button"
+                  className="oneui-pill-glass-lg"
+                  onClick={() => setInspectingProfile(userProfile)}
+                >
+                  Preview
+                </button>
+              )}
+            </div>
+          </section>
+
+          {/* Add a Friend by Code */}
+          <section className="add-friend-card">
+            <h2 className="trophy-group-heading">Add a Friend by Code</h2>
+            <form onSubmit={handleSubmitFriendCode} className="lookup-form">
+              <div className="lookup-input-wrap">
+                <UserPlus size={15} />
+                <input
+                  id="input-friend-code"
+                  type="text"
+                  value={friendCodeDraft}
+                  onChange={(e) => setFriendCodeDraft(e.target.value.toUpperCase())}
+                  placeholder="Enter code (e.g. CRK-7K9P2X)"
+                  maxLength={12}
+                  autoCapitalize="characters"
+                  autoCorrect="off"
+                />
+              </div>
+              <button
+                type="submit"
+                id="btn-submit-friend-code"
+                className="btn-amber-sm"
+                disabled={addingFriend || !friendCodeDraft.trim()}
+              >
+                {addingFriend ? 'Adding...' : 'Add'}
+              </button>
+            </form>
+            {friendFeedback && (
+              <p
+                className={`friend-feedback-msg ${
+                  friendFeedback.ok ? 'ok' : 'err'
+                }`}
+              >
+                {friendFeedback.text}
+              </p>
+            )}
+          </section>
+
+          {/* Recent Scans Across Friends */}
+          {recentFriendFeed.length > 0 && (
+            <div className="trophy-group">
+              <h2 className="trophy-group-heading">
+                Recent Friend Scans ({recentFriendFeed.length})
+              </h2>
+              <div className="public-recent-list">
+                {recentFriendFeed.map(({ friend, car }) => (
+                  <button
+                    key={`${friend.uid}-${car.id}`}
+                    type="button"
+                    className="public-recent-card clickable"
+                    onClick={() => setInspectingProfile(friend)}
+                  >
+                    <div className="public-recent-thumb-wrap">
+                      {car.thumbnailDataUrl ? (
+                        <img
+                          src={car.thumbnailDataUrl}
+                          alt={`${car.year} ${car.make} ${car.model}`}
+                          className="car-card-thumb"
+                        />
+                      ) : (
+                        <div className="car-card-placeholder">
+                          <Car size={18} />
+                        </div>
+                      )}
+                    </div>
+                    <div className="public-recent-body">
+                      <span className="friend-feed-byline">
+                        {friend.displayName} spotted
+                      </span>
+                      <div className="public-recent-top">
+                        <strong>
+                          {car.year} {car.make} {car.model}
+                        </strong>
+                        <span
+                          className={`rarity-pill ${rarityClassName(
+                            car.rarityTier
+                          )}`}
+                        >
+                          {car.rarityTier.toUpperCase()}
+                        </span>
+                      </div>
+                      <span className="public-recent-meta">
+                        {formatCompactUsd(car.estimatedMarketValue)} ·{' '}
+                        {car.horsepower} HP
+                        {car.scanLocationName ? ` · ${car.scanLocationName}` : ''}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Friends Collection Leaderboard */}
+          <div className="trophy-group">
+            <h2 className="trophy-group-heading">
+              Friends Collections ({sortedFriends.length})
+            </h2>
+            {sortedFriends.length === 0 ? (
+              <section className="oneui-empty-squircle">
+                <div className="empty-badge-circle">
+                  <Users size={26} />
+                </div>
+                <h2>No Friends Linked Yet</h2>
+                <p>
+                  Enter a friend&apos;s code above or tap{' '}
+                  <strong>Share My Garage</strong> to send them your profile
+                  link and app download.
+                </p>
+              </section>
+            ) : (
+              <div className="friends-list">
+                {sortedFriends.map((friend) => (
+                  <article
+                    key={friend.uid}
+                    className="friend-fleet-card"
+                    onClick={() => setInspectingProfile(friend)}
+                  >
+                    {friend.photoURL ? (
+                      <img
+                        src={friend.photoURL}
+                        alt={friend.displayName}
+                        className="friend-fleet-avatar"
+                      />
+                    ) : (
+                      <span className="friend-fleet-avatar fallback">
+                        {friend.displayName[0]?.toUpperCase() || 'F'}
+                      </span>
+                    )}
+                    <div className="friend-fleet-body">
+                      <div className="friend-fleet-top">
+                        <strong>{friend.displayName}</strong>
+                        <span className="friend-code-chip">
+                          {friend.friendCode}
+                        </span>
+                      </div>
+                      <span className="friend-fleet-stats">
+                        {friend.vehicleCount} cars · {friend.trophiesUnlocked}{' '}
+                        trophies · {formatUsd(friend.totalGarageValue)}
+                      </span>
+                      {friend.recentVehicles[0] && (
+                        <span className="friend-fleet-latest">
+                          Latest: {friend.recentVehicles[0].year}{' '}
+                          {friend.recentVehicles[0].make}{' '}
+                          {friend.recentVehicles[0].model}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="car-star-btn danger"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveFriend(friend.uid);
+                      }}
+                      aria-label={`Remove ${friend.displayName}`}
+                      title="Remove friend"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {selectedVehicle && (
@@ -787,6 +1152,18 @@ export const GarageView: React.FC<GarageViewProps> = ({
           progress={activeChecklist}
           onSelectVehicle={(v) => setSelectedVehicle(v)}
           onClose={() => setActiveChecklistBrandId(null)}
+        />
+      )}
+
+      {inspectingProfile && (
+        <PublicGarageModal
+          profile={inspectingProfile}
+          isOwnProfile={inspectingProfile.uid === user?.uid}
+          isAlreadyFriend={friendProfiles.some(
+            (f) => f.uid === inspectingProfile.uid
+          )}
+          isSignedIn={Boolean(user)}
+          onClose={() => setInspectingProfile(null)}
         />
       )}
     </main>

@@ -60,18 +60,44 @@ rules_version = '2';
 //   favorite: bool (required, mutable by owner)
 //   createdAt: timestamp (required, immutable, == request.time on create)
 //
+// Collection userProfiles (ID: uid == request.auth.uid) -> fields:
+//   uid: string (required, immutable, == uid)
+//   displayName: string (required, size 1..60)
+//   photoURL: string (optional, https URL <= 512)
+//   friendCode: string (required, immutable, ^CRK-[A-Z2-9]{6}$, must match /friendCodes/{code})
+//   isPublic: bool (required)
+//   vehicleCount: int (required, 0..10000)
+//   landmarkCount: int (required, 0..10000)
+//   totalGarageValue: number (required, 0..10000000000)
+//   trophiesUnlocked: int (required, 0..100)
+//   masteredBrands: list<string> (required, <= 40 items)
+//   recentVehicles: list<PublicVehicleSummary> (required, <= 12 validated items, no GPS coords)
+//   createdAt: timestamp (required, immutable, == request.time on create)
+//   updatedAt: timestamp (required, == request.time on create/update)
+//
+// Collection friendCodes (ID: CRK-XXXXXX) -> fields:
+//   uid: string (required, immutable, == request.auth.uid)
+//   friendCode: string (required, immutable, == code)
+//   createdAt: timestamp (required, immutable, == request.time on create)
+//
+// Subcollection users/{uid}/friends/{friendUid} -> fields:
+//   friendUid: string (required, immutable, != uid, == friendUid)
+//   friendCode: string (required, immutable, matches /friendCodes/{friendCode}.uid == friendUid)
+//   addedAt: timestamp (required, immutable, == request.time on create)
+//
 // Access Matrix:
 // Collection scannedVehicles ->
-//   get/list: owner only (resource.data.ownerId == request.auth.uid)
-//   create: authenticated owner (request.resource.data.ownerId == request.auth.uid, favorite == false, createdAt == request.time)
-//   update: owner only -> mutable fields: ['favorite'] only; all telemetry and ownership fields immutable
-//   delete: owner only (resource.data.ownerId == request.auth.uid)
-//
+//   get/list/delete: owner only; create: authenticated owner; update: owner ['favorite'] only
 // Collection scannedLandmarks ->
-//   get/list: owner only (resource.data.ownerId == request.auth.uid)
-//   create: authenticated owner (request.resource.data.ownerId == request.auth.uid, favorite == false, createdAt == request.time)
-//   update: owner only -> mutable fields: ['favorite'] only; all discovery and ownership fields immutable
-//   delete: owner only (resource.data.ownerId == request.auth.uid)
+//   get/list/delete: owner only; create: authenticated owner; update: owner ['favorite'] only
+// Collection userProfiles ->
+//   get: owner OR public (resource != null && resource.data.isPublic == true); list: denied
+//   create: authenticated owner atomically with /friendCodes/{friendCode}; update: owner; delete: denied
+// Collection friendCodes ->
+//   get: exact valid code format only; list/update/delete: denied
+//   create: authenticated owner without existing profile, atomically with /userProfiles/{uid}
+// Subcollection users/{uid}/friends ->
+//   get/list/create/delete: owner only; update: denied
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -80,7 +106,7 @@ service cloud.firestore {
     }
 
     function isDocOwner() {
-      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      return isAuthenticated() && resource != null && resource.data.ownerId == request.auth.uid;
     }
 
     function areImmutableFieldsUnchanged(fields) {
@@ -107,6 +133,13 @@ service cloud.firestore {
       return !('thumbnailDataUrl' in data)
         || (data.thumbnailDataUrl is string
           && data.thumbnailDataUrl.size() <= 120000
+          && data.thumbnailDataUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$'));
+    }
+
+    function isValidPublicThumbnail(data) {
+      return !('thumbnailDataUrl' in data)
+        || (data.thumbnailDataUrl is string
+          && data.thumbnailDataUrl.size() <= 45000
           && data.thumbnailDataUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$'));
     }
 
@@ -225,6 +258,98 @@ service cloud.firestore {
         && isValidThumbnail(data);
     }
 
+    function isValidPhotoUrl(data) {
+      return !('photoURL' in data)
+        || (data.photoURL is string
+          && data.photoURL.size() <= 512
+          && data.photoURL.matches('^https://.*'));
+    }
+
+    function isValidFriendCode(code) {
+      return code is string && code.matches('^CRK-[A-Z2-9]{6}$');
+    }
+
+    function isValidPublicVehicleItem(item) {
+      return item is map
+        && item.keys().hasAll([
+          'id', 'make', 'model', 'year', 'trim', 'rarityTier',
+          'estimatedMarketValue', 'horsepower', 'zeroToSixty',
+          'gtaCounterpart', 'createdAtIso'
+        ])
+        && item.keys().hasOnly([
+          'id', 'make', 'model', 'year', 'trim', 'rarityTier',
+          'estimatedMarketValue', 'horsepower', 'zeroToSixty',
+          'gtaCounterpart', 'scanLocationName', 'thumbnailDataUrl',
+          'createdAtIso'
+        ])
+        && isNonEmptyString(item.id, 64)
+        && isNonEmptyString(item.make, 60)
+        && isNonEmptyString(item.model, 80)
+        && isIntInRange(item.year, 1900, 2030)
+        && isBoundedString(item.trim, 80)
+        && item.rarityTier in ['Common', 'Uncommon', 'Rare', 'Exotic', 'Legendary', 'Mythic']
+        && isNumberInRange(item.estimatedMarketValue, 0, 100000000)
+        && isNumberInRange(item.horsepower, 0, 5000)
+        && isBoundedString(item.zeroToSixty, 20)
+        && isBoundedString(item.gtaCounterpart, 80)
+        && isBoundedString(item.createdAtIso, 40)
+        && (!('scanLocationName' in item) || (
+          isNonEmptyString(item.scanLocationName, 120)
+          && !item.scanLocationName.matches('.*°\\s*[NnSs].*')
+        ))
+        && isValidPublicThumbnail(item);
+    }
+
+    function isValidRecentVehicleAt(listVal, idx) {
+      return listVal.size() <= idx || isValidPublicVehicleItem(listVal[idx]);
+    }
+
+    function isValidRecentVehiclesList(listVal) {
+      return listVal is list
+        && listVal.size() <= 12
+        && isValidRecentVehicleAt(listVal, 0)
+        && isValidRecentVehicleAt(listVal, 1)
+        && isValidRecentVehicleAt(listVal, 2)
+        && isValidRecentVehicleAt(listVal, 3)
+        && isValidRecentVehicleAt(listVal, 4)
+        && isValidRecentVehicleAt(listVal, 5)
+        && isValidRecentVehicleAt(listVal, 6)
+        && isValidRecentVehicleAt(listVal, 7)
+        && isValidRecentVehicleAt(listVal, 8)
+        && isValidRecentVehicleAt(listVal, 9)
+        && isValidRecentVehicleAt(listVal, 10)
+        && isValidRecentVehicleAt(listVal, 11);
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'friendCode', 'isPublic',
+          'vehicleCount', 'landmarkCount', 'totalGarageValue',
+          'trophiesUnlocked', 'masteredBrands', 'recentVehicles',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'photoURL', 'friendCode', 'isPublic',
+          'vehicleCount', 'landmarkCount', 'totalGarageValue',
+          'trophiesUnlocked', 'masteredBrands', 'recentVehicles',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && isNonEmptyString(data.displayName, 60)
+        && isValidFriendCode(data.friendCode)
+        && data.isPublic is bool
+        && isIntInRange(data.vehicleCount, 0, 10000)
+        && isIntInRange(data.landmarkCount, 0, 10000)
+        && isNumberInRange(data.totalGarageValue, 0, 10000000000)
+        && isIntInRange(data.trophiesUnlocked, 0, 100)
+        && data.masteredBrands is list
+        && data.masteredBrands.size() <= 40
+        && isValidRecentVehiclesList(data.recentVehicles)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidPhotoUrl(data);
+    }
+
     match /scannedVehicles/{scanId} {
       allow get, list: if isDocOwner();
 
@@ -257,6 +382,64 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['favorite']);
 
       allow delete: if isDocOwner();
+    }
+
+    match /userProfiles/{uid} {
+      allow get: if (isAuthenticated() && request.auth.uid == uid)
+        || (resource != null && resource.data.isPublic == true);
+      allow list: if false;
+
+      allow create: if isAuthenticated()
+        && request.auth.uid == uid
+        && isValidUserProfile(request.resource.data, uid)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/friendCodes/$(request.resource.data.friendCode))
+        && getAfter(/databases/$(database)/documents/friendCodes/$(request.resource.data.friendCode)).data.uid == request.auth.uid;
+
+      allow update: if isAuthenticated()
+        && request.auth.uid == uid
+        && isValidUserProfile(request.resource.data, uid)
+        && areImmutableFieldsUnchanged(['uid', 'friendCode', 'createdAt'])
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    match /friendCodes/{code} {
+      allow get: if isValidFriendCode(code);
+      allow list: if false;
+
+      allow create: if isAuthenticated()
+        && isValidFriendCode(code)
+        && !exists(/databases/$(database)/documents/userProfiles/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/userProfiles/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/userProfiles/$(request.auth.uid)).data.friendCode == code
+        && request.resource.data.keys().hasAll(['uid', 'friendCode', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['uid', 'friendCode', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.friendCode == code
+        && request.resource.data.createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    match /users/{uid}/friends/{friendUid} {
+      allow get, list, delete: if isAuthenticated() && request.auth.uid == uid;
+
+      allow create: if isAuthenticated()
+        && request.auth.uid == uid
+        && friendUid != uid
+        && isNonEmptyString(friendUid, 128)
+        && request.resource.data.keys().hasAll(['friendUid', 'friendCode', 'addedAt'])
+        && request.resource.data.keys().hasOnly(['friendUid', 'friendCode', 'addedAt'])
+        && request.resource.data.friendUid == friendUid
+        && isValidFriendCode(request.resource.data.friendCode)
+        && exists(/databases/$(database)/documents/friendCodes/$(request.resource.data.friendCode))
+        && get(/databases/$(database)/documents/friendCodes/$(request.resource.data.friendCode)).data.uid == friendUid
+        && request.resource.data.addedAt == request.time;
+
+      allow update: if false;
     }
 
     match /{document=**} {

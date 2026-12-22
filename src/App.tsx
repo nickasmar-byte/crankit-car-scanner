@@ -12,11 +12,14 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   onSnapshot,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
+  writeBatch,
   type Timestamp,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -32,22 +35,32 @@ import {
 import type {
   AuthPopupFallback,
   CatalogEntry,
+  FriendEntry,
   LandmarkTelemetry,
   NearbyLandmark,
   SavedLandmark,
   SavedVehicle,
   ScanGeoTag,
+  UserProfile,
   VehicleTelemetry,
 } from './types';
 import {
   computeBrandProgressForMake,
   type BrandAchievementProgress,
 } from './data/usBrandModels';
+import {
+  buildProfileGarageSnapshot,
+  FRIEND_CODE_RE,
+  generateFriendCode,
+  normalizeFriendCodeInput,
+  parseUserProfileDoc,
+} from './utils/social';
 import { ScannerHud } from './components/ScannerHud';
 import { GarageView } from './components/GarageView';
 import { QuickLookupModal } from './components/QuickLookupModal';
 import { VisionSettingsModal } from './components/VisionSettingsModal';
 import { BrandChecklistModal } from './components/BrandChecklistModal';
+import { PublicGarageModal } from './components/PublicGarageModal';
 import {
   playAchievementFanfare,
   playLockChime,
@@ -173,6 +186,19 @@ export default function App() {
   const [garageLandmarks, setGarageLandmarks] = useState<SavedLandmark[]>([]);
   const [garageLoading, setGarageLoading] = useState<boolean>(false);
 
+  // Public Profile, Unique Friend Code & Friends Tracker state
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [friendEntries, setFriendEntries] = useState<FriendEntry[]>([]);
+  const [friendProfiles, setFriendProfiles] = useState<UserProfile[]>([]);
+  const [sharedGarageOpen, setSharedGarageOpen] = useState<boolean>(false);
+  const [sharedGarageLoading, setSharedGarageLoading] = useState<boolean>(false);
+  const [sharedGarageError, setSharedGarageError] = useState<string | null>(null);
+  const [sharedGarageProfile, setSharedGarageProfile] = useState<UserProfile | null>(
+    null
+  );
+  const [addingSharedFriend, setAddingSharedFriend] = useState<boolean>(false);
+  const lastProfileSyncSigRef = useRef<string>('');
+
   const [lookupOpen, setLookupOpen] = useState<boolean>(false);
   const [lookupLoading, setLookupLoading] = useState<boolean>(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
@@ -180,6 +206,70 @@ export default function App() {
 
   useEffect(() => {
     normalizeLocalhostGuard();
+  }, []);
+
+  // Load shared public Garage when opened via ?garage=CRK-XXXXXX
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const rawParam = new URLSearchParams(window.location.search).get('garage');
+    if (!rawParam) return;
+
+    const code = normalizeFriendCodeInput(rawParam);
+    setSharedGarageOpen(true);
+    setSharedGarageLoading(true);
+    setSharedGarageError(null);
+
+    let active = true;
+    (async () => {
+      try {
+        if (!FRIEND_CODE_RE.test(code)) {
+          if (active) {
+            setSharedGarageError('Invalid Garage friend code link.');
+            setSharedGarageLoading(false);
+          }
+          return;
+        }
+        const codeSnap = await getDoc(doc(db, 'friendCodes', code));
+        if (!codeSnap.exists()) {
+          if (active) {
+            setSharedGarageError(`No CrankIt! Garage found for code ${code}.`);
+            setSharedGarageLoading(false);
+          }
+          return;
+        }
+        const targetUid = String(codeSnap.data()?.uid || '');
+        if (!targetUid) {
+          if (active) {
+            setSharedGarageError('Garage profile link is incomplete.');
+            setSharedGarageLoading(false);
+          }
+          return;
+        }
+        const profSnap = await getDoc(doc(db, 'userProfiles', targetUid));
+        if (!profSnap.exists()) {
+          if (active) {
+            setSharedGarageError('This Garage profile is private or unavailable.');
+            setSharedGarageLoading(false);
+          }
+          return;
+        }
+        if (active) {
+          setSharedGarageProfile(
+            parseUserProfileDoc(targetUid, profSnap.data() as Record<string, unknown>)
+          );
+        }
+      } catch {
+        if (active) {
+          setSharedGarageError('Could not load this shared Garage profile.');
+        }
+      } finally {
+        if (active) setSharedGarageLoading(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -521,17 +611,27 @@ export default function App() {
   useEffect(() => {
     let unsubVehicles: Unsubscribe | null = null;
     let unsubLandmarks: Unsubscribe | null = null;
+    let unsubProfile: Unsubscribe | null = null;
+    let unsubFriends: Unsubscribe | null = null;
 
     const unsubAuth = onAuthStateChanged(auth, (currentUser) => {
       unsubVehicles?.();
       unsubLandmarks?.();
+      unsubProfile?.();
+      unsubFriends?.();
       unsubVehicles = null;
       unsubLandmarks = null;
+      unsubProfile = null;
+      unsubFriends = null;
+      lastProfileSyncSigRef.current = '';
       setUser(currentUser);
 
       if (!currentUser) {
         setGarageVehicles([]);
         setGarageLandmarks([]);
+        setUserProfile(null);
+        setFriendEntries([]);
+        setFriendProfiles([]);
         setGarageLoading(false);
         return;
       }
@@ -662,13 +762,274 @@ export default function App() {
           }
         }
       );
+
+      // Ensure unique Friend Code & public Garage profile exist atomically for this user
+      const profileRef = doc(db, 'userProfiles', currentUser.uid);
+      (async () => {
+        try {
+          const existing = await getDoc(profileRef);
+          if (!existing.exists()) {
+            const displayName = (
+              currentUser.displayName?.trim() || 'CrankIt! Spotter'
+            ).slice(0, 60);
+
+            for (let attempt = 0; attempt < 4; attempt++) {
+              const candidate = generateFriendCode();
+              const codeRef = doc(db, 'friendCodes', candidate);
+              try {
+                const codeSnap = await getDoc(codeRef);
+                if (codeSnap.exists()) continue;
+
+                const initialProfile: Record<string, unknown> = {
+                  uid: currentUser.uid,
+                  displayName,
+                  friendCode: candidate,
+                  isPublic: true,
+                  vehicleCount: 0,
+                  landmarkCount: 0,
+                  totalGarageValue: 0,
+                  trophiesUnlocked: 0,
+                  masteredBrands: [],
+                  recentVehicles: [],
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                };
+                if (
+                  currentUser.photoURL &&
+                  currentUser.photoURL.startsWith('https://') &&
+                  currentUser.photoURL.length <= 512
+                ) {
+                  initialProfile.photoURL = currentUser.photoURL;
+                }
+
+                const batch = writeBatch(db);
+                batch.set(codeRef, {
+                  uid: currentUser.uid,
+                  friendCode: candidate,
+                  createdAt: serverTimestamp(),
+                });
+                batch.set(profileRef, initialProfile);
+                await batch.commit();
+                break;
+              } catch {
+                // Retry on rare code collision
+              }
+            }
+          }
+        } catch (err) {
+          try {
+            handleFirestoreError(err, OperationType.CREATE, 'userProfiles');
+          } catch {
+            // Logged
+          }
+        }
+      })();
+
+      unsubProfile = onSnapshot(
+        profileRef,
+        (snap) => {
+          if (snap.exists()) {
+            setUserProfile(
+              parseUserProfileDoc(
+                currentUser.uid,
+                snap.data() as Record<string, unknown>
+              )
+            );
+          }
+        },
+        () => {}
+      );
+
+      const friendsCol = collection(db, 'users', currentUser.uid, 'friends');
+      unsubFriends = onSnapshot(
+        friendsCol,
+        (snap) => {
+          const list: FriendEntry[] = snap.docs.map((d) => {
+            const data = d.data();
+            const ts = data.addedAt as Timestamp | null | undefined;
+            return {
+              friendUid: String(data.friendUid || d.id),
+              friendCode: String(data.friendCode || ''),
+              addedAt: ts && typeof ts.toDate === 'function' ? ts.toDate() : null,
+            };
+          });
+          setFriendEntries(list);
+        },
+        () => {}
+      );
     });
 
     return () => {
       unsubVehicles?.();
       unsubLandmarks?.();
+      unsubProfile?.();
+      unsubFriends?.();
       unsubAuth();
     };
+  }, []);
+
+  // Keep the user's public Garage profile synced when their fleet or landmarks change
+  useEffect(() => {
+    if (!user || !userProfile || garageLoading) return;
+    const snap = buildProfileGarageSnapshot(garageVehicles, garageLandmarks);
+    const sig = JSON.stringify({
+      vc: snap.vehicleCount,
+      lc: snap.landmarkCount,
+      tv: snap.totalGarageValue,
+      tu: snap.trophiesUnlocked,
+      rv: snap.recentVehicles.map((r) => `${r.id}:${r.scanLocationName || ''}`),
+    });
+    if (sig === lastProfileSyncSigRef.current) return;
+    lastProfileSyncSigRef.current = sig;
+
+    const updatePayload: Record<string, unknown> = {
+      displayName: (
+        user.displayName?.trim() ||
+        userProfile.displayName?.trim() ||
+        'CrankIt! Spotter'
+      ).slice(0, 60),
+      isPublic: userProfile.isPublic,
+      vehicleCount: snap.vehicleCount,
+      landmarkCount: snap.landmarkCount,
+      totalGarageValue: snap.totalGarageValue,
+      trophiesUnlocked: snap.trophiesUnlocked,
+      masteredBrands: snap.masteredBrands,
+      recentVehicles: snap.recentVehicles,
+      updatedAt: serverTimestamp(),
+    };
+    if (
+      user.photoURL &&
+      user.photoURL.startsWith('https://') &&
+      user.photoURL.length <= 512
+    ) {
+      updatePayload.photoURL = user.photoURL;
+    }
+
+    updateDoc(doc(db, 'userProfiles', user.uid), updatePayload).catch(() => {
+      // Non-fatal background sync error
+    });
+  }, [user, userProfile, garageVehicles, garageLandmarks, garageLoading]);
+
+  // Live onSnapshot listeners for each added friend's public profile
+  useEffect(() => {
+    if (!user || friendEntries.length === 0) {
+      setFriendProfiles([]);
+      return;
+    }
+
+    const profileMap = new Map<string, UserProfile>();
+    const unsubs: Unsubscribe[] = [];
+
+    for (const entry of friendEntries.slice(0, 30)) {
+      const unsub = onSnapshot(
+        doc(db, 'userProfiles', entry.friendUid),
+        (snap) => {
+          if (snap.exists()) {
+            profileMap.set(
+              entry.friendUid,
+              parseUserProfileDoc(
+                entry.friendUid,
+                snap.data() as Record<string, unknown>
+              )
+            );
+          } else {
+            profileMap.delete(entry.friendUid);
+          }
+          setFriendProfiles(Array.from(profileMap.values()));
+        },
+        () => {
+          profileMap.delete(entry.friendUid);
+          setFriendProfiles(Array.from(profileMap.values()));
+        }
+      );
+      unsubs.push(unsub);
+    }
+
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [user, friendEntries]);
+
+  const handleAddFriendByCode = useCallback(
+    async (rawCode: string): Promise<{ ok: boolean; message: string }> => {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        return { ok: false, message: 'Sign in with Google first to add friends.' };
+      }
+
+      const code = normalizeFriendCodeInput(rawCode);
+      if (!FRIEND_CODE_RE.test(code)) {
+        return {
+          ok: false,
+          message: 'Enter a valid Friend Code like CRK-7K9P2X.',
+        };
+      }
+
+      if (userProfile?.friendCode === code) {
+        return { ok: false, message: "That's your own Friend Code!" };
+      }
+
+      try {
+        const codeSnap = await getDoc(doc(db, 'friendCodes', code));
+        if (!codeSnap.exists()) {
+          return { ok: false, message: `No spotter found for code ${code}.` };
+        }
+        const friendUid = String(codeSnap.data()?.uid || '');
+        if (!friendUid || friendUid === currentUser.uid) {
+          return { ok: false, message: 'Cannot add this Friend Code.' };
+        }
+
+        if (friendEntries.some((f) => f.friendUid === friendUid)) {
+          return {
+            ok: true,
+            message: `You're already friends with ${code}!`,
+          };
+        }
+
+        const friendProfileSnap = await getDoc(doc(db, 'userProfiles', friendUid));
+        const friendName = friendProfileSnap.exists()
+          ? String(friendProfileSnap.data()?.displayName || 'Friend')
+          : 'Friend';
+
+        await setDoc(doc(db, 'users', currentUser.uid, 'friends', friendUid), {
+          friendUid,
+          friendCode: code,
+          addedAt: serverTimestamp(),
+        });
+
+        triggerHaptic([16, 28, 22], soundEnabled);
+        return {
+          ok: true,
+          message: `Added ${friendName} (${code}) to your Friends list!`,
+        };
+      } catch (err) {
+        try {
+          handleFirestoreError(err, OperationType.CREATE, 'users/friends');
+        } catch {
+          // Logged
+        }
+        return {
+          ok: false,
+          message: 'Could not link that Friend Code right now. Please retry.',
+        };
+      }
+    },
+    [userProfile, friendEntries, soundEnabled]
+  );
+
+  const handleRemoveFriend = useCallback(async (friendUid: string) => {
+    const currentUser = auth.currentUser;
+    if (!currentUser) return;
+    try {
+      await deleteDoc(doc(db, 'users', currentUser.uid, 'friends', friendUid));
+    } catch (err) {
+      setBannerError('Could not remove friend.');
+      try {
+        handleFirestoreError(err, OperationType.DELETE, 'users/friends');
+      } catch {
+        // Logged
+      }
+    }
   }, []);
 
   const rangeTargets = useMemo(
@@ -1122,6 +1483,8 @@ export default function App() {
       ) : (
         <GarageView
           user={user}
+          userProfile={userProfile}
+          friendProfiles={friendProfiles}
           vehicles={garageVehicles}
           landmarks={garageLandmarks}
           loading={garageLoading}
@@ -1133,6 +1496,8 @@ export default function App() {
           onDelete={handleDeleteVehicle}
           onToggleLandmarkFavorite={handleToggleLandmarkFavorite}
           onDeleteLandmark={handleDeleteLandmark}
+          onAddFriendByCode={handleAddFriendByCode}
+          onRemoveFriend={handleRemoveFriend}
           onBackToScanner={() => setActiveTab('scanner')}
         />
       )}
@@ -1222,6 +1587,44 @@ export default function App() {
         <BrandChecklistModal
           progress={inspectingAchievement}
           onClose={() => setInspectingAchievement(null)}
+        />
+      )}
+
+      {sharedGarageOpen && (
+        <PublicGarageModal
+          profile={sharedGarageProfile}
+          loading={sharedGarageLoading}
+          errorMsg={sharedGarageError}
+          isOwnProfile={
+            Boolean(sharedGarageProfile) && sharedGarageProfile?.uid === user?.uid
+          }
+          isAlreadyFriend={
+            Boolean(sharedGarageProfile) &&
+            friendEntries.some((f) => f.friendUid === sharedGarageProfile?.uid)
+          }
+          isSignedIn={Boolean(user)}
+          addingFriend={addingSharedFriend}
+          onAddFriend={async (code) => {
+            setAddingSharedFriend(true);
+            const res = await handleAddFriendByCode(code);
+            if (!res.ok) setSharedGarageError(res.message);
+            setAddingSharedFriend(false);
+          }}
+          onSignIn={() => {
+            handleSignIn();
+          }}
+          onClose={() => {
+            setSharedGarageOpen(false);
+            setSharedGarageProfile(null);
+            setSharedGarageError(null);
+            try {
+              const url = new URL(window.location.href);
+              url.searchParams.delete('garage');
+              window.history.replaceState({}, '', url.pathname + url.search);
+            } catch {
+              // ignore
+            }
+          }}
         />
       )}
     </div>

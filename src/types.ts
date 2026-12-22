@@ -110,3 +110,40 @@ export interface AuthPopupFallback {
   reason: string;
   standaloneUrl: string;
 }
+
+export interface PublicVehicleSummary {
+  id: string;
+  make: string;
+  model: string;
+  year: number;
+  trim: string;
+  rarityTier: RarityTier;
+  estimatedMarketValue: number;
+  horsepower: number;
+  zeroToSixty: string;
+  gtaCounterpart: string;
+  scanLocationName?: string;
+  thumbnailDataUrl?: string;
+  createdAtIso: string;
+}
+
+export interface UserProfile {
+  uid: string;
+  displayName: string;
+  photoURL?: string;
+  friendCode: string;
+  isPublic: boolean;
+  vehicleCount: number;
+  landmarkCount: number;
+  totalGarageValue: number;
+  trophiesUnlocked: number;
+  masteredBrands: string[];
+  recentVehicles: PublicVehicleSummary[];
+  updatedAt: Date | null;
+}
+
+export interface FriendEntry {
+  friendUid: string;
+  friendCode: string;
+  addedAt: Date | null;
+}
