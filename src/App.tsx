@@ -53,6 +53,11 @@ import {
   type RetroAchievementProgress,
 } from './data/retroAchievements';
 import {
+  findNewlyUnlockedMilestones,
+  milestoneToToast,
+  type AchievementToastPayload,
+} from './data/milestoneAchievements';
+import {
   buildProfileGarageSnapshot,
   FRIEND_CODE_RE,
   generateFriendCode,
@@ -66,6 +71,7 @@ import { RetroChecklistModal } from './components/RetroChecklistModal';
 import { VisionSettingsModal } from './components/VisionSettingsModal';
 import { BrandChecklistModal } from './components/BrandChecklistModal';
 import { PublicGarageModal } from './components/PublicGarageModal';
+import { AchievementUnlockOverlay } from './components/AchievementUnlockOverlay';
 import {
   playAchievementFanfare,
   playLockChime,
@@ -181,15 +187,23 @@ export default function App() {
   const [savedThisScan, setSavedThisScan] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
 
-  // Brand & Retro Achievement Unlock Banner & Quick Modal
-  const [unlockedToast, setUnlockedToast] =
-    useState<BrandAchievementProgress | null>(null);
+  // Unified Xbox 360-style Achievement Unlock Queue & Inspection Modals
+  const [achievementQueue, setAchievementQueue] = useState<
+    AchievementToastPayload[]
+  >([]);
   const [inspectingAchievement, setInspectingAchievement] =
     useState<BrandAchievementProgress | null>(null);
-  const [unlockedRetroToast, setUnlockedRetroToast] =
-    useState<RetroAchievementProgress | null>(null);
   const [inspectingRetro, setInspectingRetro] =
     useState<RetroAchievementProgress | null>(null);
+
+  const enqueueAchievements = useCallback((items: AchievementToastPayload[]) => {
+    if (!items.length) return;
+    setAchievementQueue((prev) => [...prev, ...items]);
+  }, []);
+
+  const shiftAchievementQueue = useCallback(() => {
+    setAchievementQueue((prev) => prev.slice(1));
+  }, []);
 
   const [garageVehicles, setGarageVehicles] = useState<SavedVehicle[]>([]);
   const [garageLandmarks, setGarageLandmarks] = useState<SavedLandmark[]>([]);
@@ -877,10 +891,14 @@ export default function App() {
     };
   }, []);
 
-  // Keep the user's public Garage profile synced when their fleet or landmarks change
+  // Keep the user's public Garage profile synced when their fleet, landmarks, or friends change
   useEffect(() => {
     if (!user || !userProfile || garageLoading) return;
-    const snap = buildProfileGarageSnapshot(garageVehicles, garageLandmarks);
+    const snap = buildProfileGarageSnapshot(
+      garageVehicles,
+      garageLandmarks,
+      friendEntries.length
+    );
     const sig = JSON.stringify({
       vc: snap.vehicleCount,
       lc: snap.landmarkCount,
@@ -917,7 +935,14 @@ export default function App() {
     updateDoc(doc(db, 'userProfiles', user.uid), updatePayload).catch(() => {
       // Non-fatal background sync error
     });
-  }, [user, userProfile, garageVehicles, garageLandmarks, garageLoading]);
+  }, [
+    user,
+    userProfile,
+    garageVehicles,
+    garageLandmarks,
+    friendEntries.length,
+    garageLoading,
+  ]);
 
   // Live onSnapshot listeners for each added friend's public profile
   useEffect(() => {
@@ -1006,7 +1031,25 @@ export default function App() {
           addedAt: serverTimestamp(),
         });
 
-        triggerHaptic([16, 28, 22], soundEnabled);
+        const unlockedFriendMilestones = findNewlyUnlockedMilestones(
+          {
+            vehicles: garageVehicles,
+            landmarks: garageLandmarks,
+            friendCount: friendEntries.length,
+          },
+          {
+            vehicles: garageVehicles,
+            landmarks: garageLandmarks,
+            friendCount: friendEntries.length + 1,
+          }
+        );
+
+        if (unlockedFriendMilestones.length > 0) {
+          enqueueAchievements(unlockedFriendMilestones.map(milestoneToToast));
+        } else {
+          triggerHaptic([16, 28, 22], soundEnabled);
+        }
+
         return {
           ok: true,
           message: `Added ${friendName} (${code}) to your Friends list!`,
@@ -1023,7 +1066,14 @@ export default function App() {
         };
       }
     },
-    [userProfile, friendEntries, soundEnabled]
+    [
+      userProfile,
+      friendEntries,
+      garageVehicles,
+      garageLandmarks,
+      enqueueAchievements,
+      soundEnabled,
+    ]
   );
 
   const handleRemoveFriend = useCallback(async (friendUid: string) => {
@@ -1169,7 +1219,7 @@ export default function App() {
         const docRef = await addDoc(collection(db, 'scannedVehicles'), docData);
         setSavedThisScan(true);
 
-        // Check if this save just completed all USA models for this brand
+        // Check newly unlocked milestones, brand mastery, and retro trophies
         const simulatedNext: SavedVehicle = {
           ...activeScan,
           id: docRef.id,
@@ -1186,15 +1236,52 @@ export default function App() {
           garageVehicles,
           nextVehicles
         );
+        const newlyUnlockedMilestones = findNewlyUnlockedMilestones(
+          {
+            vehicles: garageVehicles,
+            landmarks: garageLandmarks,
+            friendCount: friendEntries.length,
+          },
+          {
+            vehicles: nextVehicles,
+            landmarks: garageLandmarks,
+            friendCount: friendEntries.length,
+          }
+        );
+
+        const toasts: AchievementToastPayload[] = newlyUnlockedMilestones.map(
+          milestoneToToast
+        );
 
         if (beforeProgress && !beforeProgress.unlocked && afterProgress?.unlocked) {
-          setUnlockedToast(afterProgress);
-          playAchievementFanfare(soundEnabled);
-          triggerHaptic([30, 50, 30, 50, 75], soundEnabled);
-        } else if (newlyUnlockedRetro) {
-          setUnlockedRetroToast(newlyUnlockedRetro);
-          playAchievementFanfare(soundEnabled);
-          triggerHaptic([30, 50, 30, 50, 75], soundEnabled);
+          toasts.push({
+            id: `brand-${afterProgress.def.id}-${Date.now()}`,
+            rank: 'gold',
+            points: 50,
+            eyebrow: 'BRAND MASTERY',
+            title: afterProgress.def.achievementTitle,
+            subtitle: `All ${afterProgress.totalCount} USA ${afterProgress.def.brand} models scanned`,
+            brandProgress: afterProgress,
+          });
+        }
+
+        if (newlyUnlockedRetro) {
+          toasts.push({
+            id: `retro-${newlyUnlockedRetro.def.id}-${Date.now()}`,
+            rank: newlyUnlockedRetro.kind === 'set' ? 'gold' : 'silver',
+            points: newlyUnlockedRetro.kind === 'set' ? 50 : 30,
+            eyebrow:
+              newlyUnlockedRetro.kind === 'era'
+                ? 'ERA MILESTONE'
+                : 'RETRO COLLECTOR SET',
+            title: newlyUnlockedRetro.def.achievementTitle,
+            subtitle: newlyUnlockedRetro.def.achievementSubtitle,
+            retroProgress: newlyUnlockedRetro,
+          });
+        }
+
+        if (toasts.length > 0) {
+          enqueueAchievements(toasts);
         } else {
           triggerHaptic([18, 25, 35], soundEnabled);
         }
@@ -1258,9 +1345,34 @@ export default function App() {
       }
 
       try {
-        await addDoc(collection(db, 'scannedLandmarks'), docData);
+        const docRef = await addDoc(collection(db, 'scannedLandmarks'), docData);
         setSavedThisScan(true);
-        triggerHaptic([18, 25, 35], soundEnabled);
+
+        const simulatedLandmark: SavedLandmark = {
+          ...activeLandmarkScan,
+          id: docRef.id,
+          ownerId: currentUser.uid,
+          favorite: false,
+          createdAt: new Date(),
+        };
+        const unlockedLandmarkMilestones = findNewlyUnlockedMilestones(
+          {
+            vehicles: garageVehicles,
+            landmarks: garageLandmarks,
+            friendCount: friendEntries.length,
+          },
+          {
+            vehicles: garageVehicles,
+            landmarks: [...garageLandmarks, simulatedLandmark],
+            friendCount: friendEntries.length,
+          }
+        );
+
+        if (unlockedLandmarkMilestones.length > 0) {
+          enqueueAchievements(unlockedLandmarkMilestones.map(milestoneToToast));
+        } else {
+          triggerHaptic([18, 25, 35], soundEnabled);
+        }
       } catch (err) {
         setBannerError('Could not save landmark discovery.');
         handleFirestoreError(err, OperationType.CREATE, 'scannedLandmarks');
@@ -1389,83 +1501,19 @@ export default function App() {
         </div>
       )}
 
-      {unlockedToast && (
-        <div className="achievement-toast" role="status" aria-live="polite">
-          <div className="achievement-toast-left">
-            <span className="trophy-emblem unlocked">
-              <Trophy size={17} />
-            </span>
-            <div>
-              <span className="achievement-eyebrow">ACHIEVEMENT UNLOCKED</span>
-              <span className="achievement-title">
-                {unlockedToast.def.achievementTitle} · All{' '}
-                {unlockedToast.totalCount} USA {unlockedToast.def.brand}s
-              </span>
-            </div>
-          </div>
-          <div className="achievement-toast-actions">
-            <button
-              type="button"
-              className="oneui-pill-blue-sm"
-              onClick={() => {
-                setInspectingAchievement(unlockedToast);
-                setUnlockedToast(null);
-              }}
-            >
-              View
-            </button>
-            <button
-              type="button"
-              className="text-link-muted"
-              onClick={() => setUnlockedToast(null)}
-            >
-              ×
-            </button>
-          </div>
-        </div>
-      )}
-
-      {unlockedRetroToast && (
-        <div className="achievement-toast" role="status" aria-live="polite">
-          <div className="achievement-toast-left">
-            <span className="trophy-emblem unlocked">
-              <Trophy size={17} />
-            </span>
-            <div>
-              <span className="achievement-eyebrow">
-                {unlockedRetroToast.kind === 'era'
-                  ? 'ERA MILESTONE UNLOCKED'
-                  : 'RETRO SET UNLOCKED'}
-              </span>
-              <span className="achievement-title">
-                {unlockedRetroToast.def.achievementTitle} ·{' '}
-                {unlockedRetroToast.kind === 'era'
-                  ? unlockedRetroToast.def.eraLabel
-                  : unlockedRetroToast.def.categoryLabel}
-              </span>
-            </div>
-          </div>
-          <div className="achievement-toast-actions">
-            <button
-              type="button"
-              className="oneui-pill-blue-sm"
-              onClick={() => {
-                setInspectingRetro(unlockedRetroToast);
-                setUnlockedRetroToast(null);
-              }}
-            >
-              View
-            </button>
-            <button
-              type="button"
-              className="text-link-muted"
-              onClick={() => setUnlockedRetroToast(null)}
-            >
-              ×
-            </button>
-          </div>
-        </div>
-      )}
+      <AchievementUnlockOverlay
+        key={achievementQueue[0]?.id || 'idle'}
+        achievement={achievementQueue[0] || null}
+        soundEnabled={soundEnabled}
+        onComplete={shiftAchievementQueue}
+        onInspect={(item) => {
+          if (item.brandProgress) {
+            setInspectingAchievement(item.brandProgress);
+          } else if (item.retroProgress) {
+            setInspectingRetro(item.retroProgress);
+          }
+        }}
+      />
 
       {authFallback && activeTab === 'scanner' && (
         <div className="global-toast auth-toast" role="alert">
@@ -1558,6 +1606,7 @@ export default function App() {
           onDeleteLandmark={handleDeleteLandmark}
           onAddFriendByCode={handleAddFriendByCode}
           onRemoveFriend={handleRemoveFriend}
+          onPreviewAchievement={(payload) => setAchievementQueue([payload])}
           onBackToScanner={() => setActiveTab('scanner')}
         />
       )}

@@ -3426,5 +3426,615 @@ button {
   transform: translateY(-50%) scale(0.92);
 }
 
+/* ============================================================
+   MODERN XBOX 360 × VICE SUNSET ACHIEVEMENT UNLOCK OVERLAY
+   ============================================================ */
+.x360-toast-stage {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 14px);
+  left: 0;
+  right: 0;
+  z-index: 140;
+  display: flex;
+  justify-content: center;
+  padding: 0 14px;
+  pointer-events: none;
+}
+
+.x360-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  height: 64px;
+  width: 64px;
+  max-width: min(94vw, 392px);
+  padding: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  pointer-events: auto;
+  cursor: pointer;
+  background: linear-gradient(
+    135deg,
+    rgba(22, 18, 36, 0.94) 0%,
+    rgba(13, 14, 24, 0.96) 100%
+  );
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.62);
+  transform-origin: center center;
+  animation: x360OrbPop 0.34s cubic-bezier(0.22, 1.28, 0.36, 1) forwards;
+  transition:
+    width 0.44s cubic-bezier(0.22, 1, 0.36, 1),
+    padding 0.44s cubic-bezier(0.22, 1, 0.36, 1),
+    gap 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.32s ease,
+    transform 0.36s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.x360-pill.phase-open {
+  width: min(94vw, 392px);
+  padding: 6px 14px 6px 7px;
+  gap: 11px;
+}
+
+.x360-pill.phase-closing {
+  width: 64px;
+  padding: 6px;
+  gap: 0;
+  opacity: 0;
+  transform: translateY(-16px) scale(0.84);
+}
+
+/* Tier glow borders */
+.x360-pill.rank-bronze {
+  border-color: rgba(235, 152, 92, 0.6);
+  box-shadow:
+    0 16px 38px rgba(0, 0, 0, 0.6),
+    0 0 26px rgba(218, 124, 62, 0.34),
+    inset 0 1px 0 rgba(255, 214, 180, 0.24);
+}
+
+.x360-pill.rank-silver {
+  border-color: rgba(216, 232, 255, 0.64);
+  box-shadow:
+    0 16px 38px rgba(0, 0, 0, 0.6),
+    0 0 28px rgba(186, 212, 255, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+.x360-pill.rank-gold {
+  border-color: rgba(255, 214, 92, 0.72);
+  box-shadow:
+    0 16px 40px rgba(0, 0, 0, 0.64),
+    0 0 32px rgba(255, 184, 52, 0.42),
+    inset 0 1px 0 rgba(255, 244, 194, 0.36);
+}
+
+.x360-pill.rank-platinum {
+  border-color: rgba(130, 246, 255, 0.8);
+  box-shadow:
+    0 16px 44px rgba(0, 0, 0, 0.68),
+    0 0 36px rgba(62, 242, 255, 0.42),
+    0 0 54px rgba(255, 42, 133, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.46);
+}
+
+@keyframes x360OrbPop {
+  0% {
+    opacity: 0;
+    transform: translateY(-22px) scale(0.5);
+  }
+  72% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.x360-halo-ring {
+  position: absolute;
+  left: 32px;
+  top: 32px;
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  transform: translate(-50%, -50%) scale(0.8);
+  border: 2px solid rgba(255, 255, 255, 0.65);
+  opacity: 0;
+  pointer-events: none;
+  animation: x360HaloBurst 0.85s ease-out 0.08s forwards;
+}
+
+.x360-pill.rank-bronze .x360-halo-ring {
+  border-color: rgba(244, 166, 102, 0.85);
+}
+.x360-pill.rank-silver .x360-halo-ring {
+  border-color: rgba(220, 236, 255, 0.9);
+}
+.x360-pill.rank-gold .x360-halo-ring {
+  border-color: rgba(255, 218, 92, 0.95);
+}
+.x360-pill.rank-platinum .x360-halo-ring {
+  border-color: rgba(94, 246, 255, 0.98);
+}
+
+@keyframes x360HaloBurst {
+  0% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.35);
+  }
+}
+
+.x360-sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    108deg,
+    transparent 24%,
+    rgba(255, 255, 255, 0.24) 48%,
+    transparent 70%
+  );
+  transform: translateX(-130%);
+  pointer-events: none;
+}
+
+.x360-pill.phase-open .x360-sheen {
+  animation: x360SheenSweep 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.16s forwards;
+}
+
+@keyframes x360SheenSweep {
+  0% {
+    transform: translateX(-125%);
+  }
+  100% {
+    transform: translateX(135%);
+  }
+}
+
+.x360-orb {
+  position: relative;
+  width: 50px;
+  height: 50px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #0b0c14;
+  z-index: 2;
+}
+
+.x360-orb.rank-bronze {
+  background: linear-gradient(145deg, #f5b982 0%, #c97338 55%, #7e3d18 100%);
+  box-shadow: 0 0 18px rgba(228, 134, 68, 0.55);
+}
+
+.x360-orb.rank-silver {
+  background: linear-gradient(145deg, #ffffff 0%, #cdd9ec 48%, #7e8da8 100%);
+  box-shadow: 0 0 20px rgba(206, 224, 255, 0.58);
+}
+
+.x360-orb.rank-gold {
+  background: linear-gradient(145deg, #fff2a6 0%, #ffbe3b 50%, #c86d12 100%);
+  box-shadow: 0 0 22px rgba(255, 194, 56, 0.66);
+}
+
+.x360-orb.rank-platinum {
+  background: linear-gradient(
+    135deg,
+    #7af7ff 0%,
+    #ffffff 38%,
+    #ff79c6 74%,
+    #a87bff 100%
+  );
+  box-shadow:
+    0 0 22px rgba(94, 246, 255, 0.72),
+    0 0 32px rgba(255, 78, 163, 0.45);
+}
+
+.x360-orb-ring {
+  position: absolute;
+  inset: -3px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  border-top-color: rgba(255, 255, 255, 0.85);
+  border-right-color: rgba(255, 255, 255, 0.32);
+  animation: x360OrbSpin 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes x360OrbSpin {
+  0% {
+    transform: rotate(0deg) scale(1.1);
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+    opacity: 0.45;
+  }
+}
+
+.x360-orb-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: x360IconPop 0.45s cubic-bezier(0.22, 1.35, 0.36, 1) 0.1s both;
+}
+
+@keyframes x360IconPop {
+  0% {
+    transform: scale(0.4) rotate(-18deg);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+.x360-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  opacity: 0;
+  transform: translateX(-8px);
+  transition: opacity 0.24s ease 0.18s, transform 0.28s ease 0.16s;
+}
+
+.x360-pill.phase-open .x360-copy {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.x360-pill.phase-closing .x360-copy {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.x360-eyebrow-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.x360-eyebrow {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: rgba(255, 232, 245, 0.78);
+  white-space: nowrap;
+}
+
+.x360-pts {
+  font-size: 10px;
+  font-weight: 800;
+  color: #6af6ff;
+  white-space: nowrap;
+  margin-left: auto;
+}
+
+.x360-title {
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+}
+
+.x360-sub {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.25;
+}
+
+.x360-close-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.7);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.2s ease 0.2s, background 0.15s ease;
+}
+
+.x360-pill.phase-open .x360-close-btn {
+  opacity: 1;
+}
+
+.x360-close-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+/* Shared Bronze / Silver / Gold / Platinum Rank Badges & Milestone UI */
+.rank-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  white-space: nowrap;
+}
+
+.rank-badge.rank-bronze {
+  background: rgba(214, 126, 62, 0.22);
+  border: 1px solid rgba(242, 166, 106, 0.45);
+  color: #ffc596;
+}
+
+.rank-badge.rank-silver {
+  background: rgba(196, 214, 242, 0.2);
+  border: 1px solid rgba(220, 234, 255, 0.48);
+  color: #e6f0ff;
+}
+
+.rank-badge.rank-gold {
+  background: rgba(255, 196, 54, 0.22);
+  border: 1px solid rgba(255, 220, 102, 0.55);
+  color: #ffe68a;
+}
+
+.rank-badge.rank-platinum {
+  background: linear-gradient(
+    135deg,
+    rgba(62, 242, 255, 0.26),
+    rgba(255, 62, 158, 0.26)
+  );
+  border: 1px solid rgba(132, 246, 255, 0.65);
+  color: #d6fdff;
+}
+
+.trophy-subtoggle-row.three-col {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.milestone-summary-card {
+  padding: 14px;
+  border-radius: 22px;
+  background: linear-gradient(
+    140deg,
+    rgba(26, 20, 44, 0.92),
+    rgba(14, 18, 32, 0.94)
+  );
+  border: 1px solid rgba(255, 186, 224, 0.2);
+  margin-bottom: 14px;
+}
+
+.milestone-summary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.milestone-score-num {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.1;
+}
+
+.milestone-score-sub {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.milestone-rank-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.milestone-rank-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 4px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.16s ease;
+}
+
+.milestone-rank-pill:active {
+  transform: scale(0.95);
+}
+
+.milestone-rank-pill strong {
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.milestone-rank-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #0b0c14;
+}
+
+.milestone-rank-dot.rank-bronze {
+  background: linear-gradient(145deg, #f5b982, #b45e27);
+}
+.milestone-rank-dot.rank-silver {
+  background: linear-gradient(145deg, #ffffff, #8ea0be);
+}
+.milestone-rank-dot.rank-gold {
+  background: linear-gradient(145deg, #fff2a6, #d98218);
+}
+.milestone-rank-dot.rank-platinum {
+  background: linear-gradient(135deg, #7af7ff, #ffffff 45%, #ff79c6);
+}
+
+.milestone-track-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.milestone-row-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 13px;
+  border-radius: 20px;
+  background: var(--bg-card);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.18s ease, background 0.16s ease;
+}
+
+.milestone-row-card:active {
+  transform: scale(0.985);
+}
+
+.milestone-row-card.unlocked.rank-bronze {
+  border-color: rgba(235, 152, 92, 0.42);
+  background: linear-gradient(135deg, rgba(214, 118, 52, 0.14), rgba(18, 16, 28, 0.92));
+}
+.milestone-row-card.unlocked.rank-silver {
+  border-color: rgba(206, 224, 255, 0.42);
+  background: linear-gradient(135deg, rgba(186, 210, 245, 0.14), rgba(18, 16, 28, 0.92));
+}
+.milestone-row-card.unlocked.rank-gold {
+  border-color: rgba(255, 212, 86, 0.48);
+  background: linear-gradient(135deg, rgba(255, 186, 46, 0.16), rgba(18, 16, 28, 0.92));
+}
+.milestone-row-card.unlocked.rank-platinum {
+  border-color: rgba(110, 244, 255, 0.54);
+  background: linear-gradient(
+    135deg,
+    rgba(62, 242, 255, 0.15),
+    rgba(255, 42, 133, 0.14) 55%,
+    rgba(16, 16, 28, 0.94)
+  );
+}
+
+.milestone-medal {
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-muted);
+}
+
+.milestone-medal.unlocked {
+  color: #0b0c14;
+  border-color: transparent;
+}
+.milestone-medal.unlocked.rank-bronze {
+  background: linear-gradient(145deg, #f5b982, #b45e27);
+  box-shadow: 0 0 14px rgba(228, 134, 68, 0.42);
+}
+.milestone-medal.unlocked.rank-silver {
+  background: linear-gradient(145deg, #ffffff, #8ea0be);
+  box-shadow: 0 0 14px rgba(206, 224, 255, 0.45);
+}
+.milestone-medal.unlocked.rank-gold {
+  background: linear-gradient(145deg, #fff2a6, #d98218);
+  box-shadow: 0 0 16px rgba(255, 194, 56, 0.5);
+}
+.milestone-medal.unlocked.rank-platinum {
+  background: linear-gradient(135deg, #7af7ff, #ffffff 42%, #ff79c6);
+  box-shadow: 0 0 18px rgba(94, 246, 255, 0.55);
+}
+
+.milestone-row-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.milestone-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.milestone-row-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.milestone-row-title {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.milestone-row-count {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.milestone-row-desc {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.oneui-bar-fill.fill-bronze {
+  background: linear-gradient(90deg, #c97338, #f5b982);
+}
+.oneui-bar-fill.fill-silver {
+  background: linear-gradient(90deg, #8ea0be, #f2f7ff);
+}
+.oneui-bar-fill.fill-platinum {
+  background: linear-gradient(90deg, #3ef2ff, #ffffff 50%, #ff4ea3);
+}
+
+
 
 

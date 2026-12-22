@@ -35,6 +35,13 @@ import {
   getVehicleEraTag,
   type RetroAchievementProgress,
 } from '../data/retroAchievements';
+import {
+  computeMilestoneAchievements,
+  milestoneToToast,
+  RANK_META,
+  type AchievementRank,
+  type AchievementToastPayload,
+} from '../data/milestoneAchievements';
 import { formatCompactUsd, formatUsd, rarityClassName } from '../utils/format';
 import {
   buildGarageShareMessage,
@@ -48,6 +55,7 @@ import { RetroChecklistModal } from './RetroChecklistModal';
 import { PublicGarageModal } from './PublicGarageModal';
 import { StockCarImage } from './StockCarImage';
 import { ScrollablePillRow } from './ScrollablePillRow';
+import { RankMedalIcon } from './AchievementUnlockOverlay';
 
 interface GarageViewProps {
   user: User | null;
@@ -66,6 +74,7 @@ interface GarageViewProps {
   onDeleteLandmark: (l: SavedLandmark) => void;
   onAddFriendByCode: (code: string) => Promise<{ ok: boolean; message: string }>;
   onRemoveFriend: (friendUid: string) => Promise<void>;
+  onPreviewAchievement?: (payload: AchievementToastPayload) => void;
   onBackToScanner: () => void;
 }
 
@@ -101,6 +110,7 @@ export const GarageView: React.FC<GarageViewProps> = ({
   onDeleteLandmark,
   onAddFriendByCode,
   onRemoveFriend,
+  onPreviewAchievement,
   onBackToScanner,
 }) => {
   const [section, setSection] = useState<SectionKey>('vehicles');
@@ -110,7 +120,7 @@ export const GarageView: React.FC<GarageViewProps> = ({
   const [selectedLandmark, setSelectedLandmark] = useState<SavedLandmark | null>(null);
   const [activeChecklistBrandId, setActiveChecklistBrandId] = useState<string | null>(null);
   const [activeRetroId, setActiveRetroId] = useState<string | null>(null);
-  const [trophySubTab, setTrophySubTab] = useState<'modern' | 'retro'>('modern');
+  const [trophySubTab, setTrophySubTab] = useState<'milestones' | 'modern' | 'retro'>('milestones');
   const [pressingCardId, setPressingCardId] = useState<string | null>(null);
   const [showAllBrands, setShowAllBrands] = useState<boolean>(false);
 
@@ -162,7 +172,20 @@ export const GarageView: React.FC<GarageViewProps> = ({
     [vehicles]
   );
 
-  const totalUnlockedTrophies = unlockedBrands.length + retroProgress.unlockedCount;
+  const milestoneProgress = useMemo(
+    () =>
+      computeMilestoneAchievements({
+        vehicles,
+        landmarks,
+        friendCount: friendProfiles.length,
+      }),
+    [vehicles, landmarks, friendProfiles.length]
+  );
+
+  const totalUnlockedTrophies =
+    milestoneProgress.unlockedCount +
+    unlockedBrands.length +
+    retroProgress.unlockedCount;
 
   const activeChecklist: BrandAchievementProgress | null = useMemo(() => {
     if (!activeChecklistBrandId) return null;
@@ -408,7 +431,7 @@ export const GarageView: React.FC<GarageViewProps> = ({
                   landmarks.length === 1 ? 'landmark' : 'landmarks'
                 } discovered · ${totalPoints.toLocaleString()} PTS`
               : section === 'trophies'
-              ? `${unlockedBrands.length} modern brands · ${retroProgress.unlockedCount}/${retroProgress.totalCount} retro & classic trophies`
+              ? `${milestoneProgress.unlockedCount}/${milestoneProgress.totalCount} ranks · ${unlockedBrands.length} brands · ${retroProgress.unlockedCount} retro`
               : `${friendProfiles.length} ${
                   friendProfiles.length === 1 ? 'friend' : 'friends'
                 } linked${
@@ -818,9 +841,25 @@ export const GarageView: React.FC<GarageViewProps> = ({
           </div>
         )
       ) : section === 'trophies' ? (
-        /* TROPHIES: MODERN USA BRANDS + RETRO & CLASSICS SUB-ACHIEVEMENTS */
+        /* TROPHIES: MILESTONES (BRONZE–PLATINUM) + MODERN BRANDS + RETRO & CLASSICS */
         <div className="trophies-section">
-          <div className="trophy-subtoggle-row" role="tablist" aria-label="Trophy categories">
+          <div
+            className="trophy-subtoggle-row three-col"
+            role="tablist"
+            aria-label="Trophy categories"
+          >
+            <button
+              type="button"
+              id="subtab-trophies-milestones"
+              role="tab"
+              aria-selected={trophySubTab === 'milestones'}
+              className={`trophy-subtoggle-pill ${
+                trophySubTab === 'milestones' ? 'active' : ''
+              }`}
+              onClick={() => setTrophySubTab('milestones')}
+            >
+              <Award size={13} /> Ranks ({milestoneProgress.unlockedCount})
+            </button>
             <button
               type="button"
               id="subtab-trophies-modern"
@@ -831,7 +870,7 @@ export const GarageView: React.FC<GarageViewProps> = ({
               }`}
               onClick={() => setTrophySubTab('modern')}
             >
-              <Trophy size={13} /> Modern Brands ({unlockedBrands.length})
+              <Trophy size={13} /> Brands ({unlockedBrands.length})
             </button>
             <button
               type="button"
@@ -843,12 +882,136 @@ export const GarageView: React.FC<GarageViewProps> = ({
               }`}
               onClick={() => setTrophySubTab('retro')}
             >
-              <Sparkles size={13} /> Retro &amp; Classics ({retroProgress.unlockedCount}/
-              {retroProgress.totalCount})
+              <Sparkles size={13} /> Retro ({retroProgress.unlockedCount})
             </button>
           </div>
 
-          {trophySubTab === 'modern' ? (
+          {trophySubTab === 'milestones' ? (
+            <>
+              {/* Score + Bronze / Silver / Gold / Platinum Summary Card */}
+              <section className="milestone-summary-card">
+                <div className="milestone-summary-top">
+                  <div>
+                    <span className="garage-eyebrow">SPOTTER SCORE</span>
+                    <div className="milestone-score-num">
+                      {milestoneProgress.earnedPoints} / {milestoneProgress.totalPoints}{' '}
+                      <span style={{ fontSize: 13, color: '#6af6ff' }}>PTS</span>
+                    </div>
+                  </div>
+                  <span className="milestone-score-sub">
+                    Tap any rank to preview pop-up
+                  </span>
+                </div>
+
+                <div className="milestone-rank-strip">
+                  {(['bronze', 'silver', 'gold', 'platinum'] as AchievementRank[]).map(
+                    (rank) => {
+                      const rc = milestoneProgress.rankCounts[rank];
+                      const sampleForRank =
+                        milestoneProgress.all.find(
+                          (m) => m.def.rank === rank && m.unlocked
+                        ) || milestoneProgress.all.find((m) => m.def.rank === rank);
+                      return (
+                        <button
+                          key={rank}
+                          type="button"
+                          className="milestone-rank-pill"
+                          onClick={() => {
+                            if (onPreviewAchievement && sampleForRank) {
+                              onPreviewAchievement(milestoneToToast(sampleForRank));
+                            }
+                          }}
+                          title={`Preview ${RANK_META[rank].label} achievement pop-up`}
+                        >
+                          <span className={`milestone-rank-dot rank-${rank}`}>
+                            <RankMedalIcon rank={rank} size={12} />
+                          </span>
+                          <strong>
+                            {rc.unlocked}/{rc.total}
+                          </strong>
+                          <span className={`rank-badge rank-${rank}`}>
+                            {RANK_META[rank].label}
+                          </span>
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
+              </section>
+
+              {/* Four Tiered Achievement Tracks */}
+              {milestoneProgress.tracks.map((track) => (
+                <div key={track.id} className="trophy-group">
+                  <h2 className="trophy-group-heading">
+                    {track.title} ({track.unlockedCount}/{track.items.length})
+                  </h2>
+                  <div className="milestone-track-list">
+                    {track.items.map((item) => {
+                      const fillClass =
+                        item.def.rank === 'gold'
+                          ? 'fill-gold'
+                          : item.def.rank === 'platinum'
+                          ? 'fill-platinum'
+                          : item.def.rank === 'silver'
+                          ? 'fill-silver'
+                          : 'fill-bronze';
+                      return (
+                        <button
+                          key={item.def.id}
+                          type="button"
+                          className={`milestone-row-card rank-${item.def.rank} ${
+                            item.unlocked ? 'unlocked' : ''
+                          }`}
+                          onClick={() => {
+                            if (onPreviewAchievement) {
+                              onPreviewAchievement(milestoneToToast(item));
+                            }
+                          }}
+                        >
+                          <span
+                            className={`milestone-medal rank-${item.def.rank} ${
+                              item.unlocked ? 'unlocked' : ''
+                            }`}
+                          >
+                            <RankMedalIcon rank={item.def.rank} size={18} />
+                          </span>
+
+                          <div className="milestone-row-body">
+                            <div className="milestone-row-top">
+                              <span className="milestone-row-title-group">
+                                <span className="milestone-row-title">
+                                  {item.def.title}
+                                </span>
+                                <span className={`rank-badge rank-${item.def.rank}`}>
+                                  {RANK_META[item.def.rank].label}
+                                </span>
+                              </span>
+                              <span className="milestone-row-count">
+                                {item.unlocked
+                                  ? `+${item.def.points} PTS`
+                                  : `${item.current}/${item.target}`}
+                              </span>
+                            </div>
+
+                            <p className="milestone-row-desc">
+                              {item.def.description}
+                            </p>
+
+                            <div className="oneui-bar-track" style={{ marginTop: 4 }}>
+                              <div
+                                className={`oneui-bar-fill ${fillClass}`}
+                                style={{ width: `${item.percent}%` }}
+                              />
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </>
+          ) : trophySubTab === 'modern' ? (
             <>
               {unlockedBrands.length > 0 && (
                 <div className="trophy-group">

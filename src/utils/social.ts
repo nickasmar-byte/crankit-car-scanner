@@ -7,6 +7,7 @@ import type {
 } from '../types';
 import { computeAllBrandProgress } from '../data/usBrandModels';
 import { computeAllRetroProgress } from '../data/retroAchievements';
+import { computeMilestoneAchievements } from '../data/milestoneAchievements';
 
 export const APP_PUBLIC_ORIGIN = 'https://crankit.cloud.run';
 export const APK_DOWNLOAD_URL = 'https://crankit.cloud.run/downloads/CrankIt-v1.0.0.apk';
@@ -75,7 +76,8 @@ function sanitizePublicLocationName(raw: unknown): string | undefined {
 /** Builds a compact, privacy-safe summary of the user's Garage for /userProfiles/{uid}. */
 export function buildProfileGarageSnapshot(
   vehicles: SavedVehicle[],
-  landmarks: SavedLandmark[]
+  landmarks: SavedLandmark[],
+  friendCount = 0
 ): {
   vehicleCount: number;
   landmarkCount: number;
@@ -97,9 +99,14 @@ export function buildProfileGarageSnapshot(
     .map((b) => b.def.brand.slice(0, 40))
     .slice(0, 40);
   const retroProgress = computeAllRetroProgress(vehicles);
+  const milestoneProgress = computeMilestoneAchievements({
+    vehicles,
+    landmarks,
+    friendCount,
+  });
   const totalTrophiesUnlocked = Math.min(
     100,
-    masteredBrands.length + retroProgress.unlockedCount
+    masteredBrands.length + retroProgress.unlockedCount + milestoneProgress.unlockedCount
   );
 
   // Keep up to 12 most recent vehicles; cap thumbnail payload so profile doc stays fast & light
