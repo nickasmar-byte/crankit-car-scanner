@@ -47,6 +47,7 @@ import { BrandChecklistModal } from './BrandChecklistModal';
 import { RetroChecklistModal } from './RetroChecklistModal';
 import { PublicGarageModal } from './PublicGarageModal';
 import { StockCarImage } from './StockCarImage';
+import { ScrollablePillRow } from './ScrollablePillRow';
 
 interface GarageViewProps {
   user: User | null;
@@ -417,7 +418,11 @@ export const GarageView: React.FC<GarageViewProps> = ({
         </div>
 
         {user && (
-          <div className="garage-segment-row">
+          <ScrollablePillRow
+            wrapperClassName="segment-scroll-wrap"
+            scrollClassName="garage-segment-row"
+            ariaLabel="Garage sections"
+          >
             <button
               type="button"
               id="tab-garage-vehicles"
@@ -458,7 +463,7 @@ export const GarageView: React.FC<GarageViewProps> = ({
             >
               <Users size={14} /> Friends ({friendProfiles.length})
             </button>
-          </div>
+          </ScrollablePillRow>
         )}
       </header>
 
@@ -508,7 +513,11 @@ export const GarageView: React.FC<GarageViewProps> = ({
       ) : section === 'vehicles' ? (
         <>
           <div className="oneui-filter-row">
-            <div className="oneui-filter-scroll">
+            <ScrollablePillRow
+              wrapperClassName="filter-scroll-wrap"
+              scrollClassName="oneui-filter-scroll"
+              ariaLabel="Filter vehicles"
+            >
               {(
                 [
                   ['all', 'All'],
@@ -527,7 +536,7 @@ export const GarageView: React.FC<GarageViewProps> = ({
                   {label}
                 </button>
               ))}
-            </div>
+            </ScrollablePillRow>
 
             <select
               id="select-garage-sort"
