@@ -15,3 +15,9 @@ upload/
 .profile
 .gitconfig
 .local/
+android-twa/*.jks
+android-twa/.keystore_pass
+android-twa/.gradle/
+android-twa/build/
+android-twa/app/build/
+*.apk

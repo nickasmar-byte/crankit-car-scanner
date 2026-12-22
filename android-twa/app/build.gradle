@@ -1,0 +1,66 @@
+plugins {
+    id 'com.android.application'
+}
+
+def keystoreFile = file('../crankit-release.jks')
+def passFile = file('../.keystore_pass')
+def keystorePassword = passFile.exists() ? passFile.text.trim() : (System.getenv('CRANKIT_KEYSTORE_PASS') ?: '')
+
+android {
+    namespace 'com.crankit.scanner'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.crankit.scanner"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "1.0.0"
+
+        resValue "string", "appName", "CrankIt!"
+        resValue "string", "launcherName", "CrankIt!"
+        resValue "string", "hostName", "crankit.cloud.run"
+        resValue "string", "launchUrl", "https://crankit.cloud.run/"
+        resValue "string", "providerAuthority", "com.crankit.scanner.fileprovider"
+        resValue "string", "webManifestUrl", "https://crankit.cloud.run/manifest.webmanifest"
+        resValue "string", "fullScopeUrl", "https://crankit.cloud.run/"
+        resValue "string", "fallbackType", "customtabs"
+        resValue "string", "orientation", "portrait"
+        resValue "string", "assetStatements", """[{
+            "relation": ["delegate_permission/common.handle_all_urls"],
+            "target": {
+                "namespace": "web",
+                "site": "https://crankit.cloud.run"
+            }
+        }]"""
+    }
+
+    signingConfigs {
+        release {
+            if (keystoreFile.exists() && keystorePassword) {
+                storeFile keystoreFile
+                storePassword keystorePassword
+                keyAlias "crankit"
+                keyPassword keystorePassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (keystoreFile.exists() && keystorePassword) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}

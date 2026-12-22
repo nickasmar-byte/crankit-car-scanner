@@ -1550,6 +1550,11 @@ app.post('/api/scan', async (req, res) => {
 });
 
 const distDir = path.join(__dirname, 'dist');
+app.get('/.well-known/assetlinks.json', (_req, res) => {
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.sendFile(path.join(distDir, '.well-known', 'assetlinks.json'));
+});
 app.use(express.static(distDir));
 app.get('*', (_req, res) => {
   res.sendFile(path.join(distDir, 'index.html'));

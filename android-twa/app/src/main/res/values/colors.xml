@@ -1,0 +1,10 @@
+<resources>
+    <color name="colorPrimary">#06030A</color>
+    <color name="colorPrimaryDark">#06030A</color>
+    <color name="navigationColor">#06030A</color>
+    <color name="navigationColorDark">#06030A</color>
+    <color name="navigationDividerColor">#1C0C2E</color>
+    <color name="navigationDividerColorDark">#1C0C2E</color>
+    <color name="backgroundColor">#06030A</color>
+    <color name="ic_launcher_background">#3A0F66</color>
+</resources>

@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.crankit.scanner",
+      "sha256_cert_fingerprints": [
+        "E5:29:07:BD:4C:39:A6:59:B7:78:53:31:96:8B:C8:80:0D:EF:95:F1:7E:C3:27:CD:0F:67:60:52:29:50:FB:35"
+      ]
+    }
+  }
+]

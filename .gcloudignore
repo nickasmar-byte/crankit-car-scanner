@@ -15,3 +15,5 @@ upload/
 .profile
 .gitconfig
 .local/
+android-twa/
+*.apk
