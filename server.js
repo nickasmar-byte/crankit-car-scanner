@@ -1,12 +1,16 @@
 import express from 'express';
+import compression from 'compression';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleAuth } from 'google-auth-library';
-import {
-  compositeCarOntoStudio,
-  readStudioCacheFromGcs,
-  writeStudioCacheToGcs,
-} from './studioCompositor.js';
+
+let studioCompositorPromise = null;
+function loadStudioCompositor() {
+  if (!studioCompositorPromise) {
+    studioCompositorPromise = import('./studioCompositor.js');
+  }
+  return studioCompositorPromise;
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,6 +22,7 @@ try {
 }
 
 const app = express();
+app.use(compression({ threshold: 1024 }));
 app.use(express.json({ limit: '10mb' }));
 
 const RARITY_TIERS = ['Common', 'Uncommon', 'Rare', 'Exotic', 'Legendary', 'Mythic'];
@@ -1439,6 +1444,12 @@ async function resolveWikimediaStockUrl(make, model, year) {
 }
 
 async function fetchStockPhotoPayload(make, model, year, bodyType, gcsKey) {
+  const {
+    compositeCarOntoStudio,
+    readStudioCacheFromGcs,
+    writeStudioCacheToGcs,
+  } = await loadStudioCompositor();
+
   const gcsCached = await readStudioCacheFromGcs(gcsKey);
   if (gcsCached) {
     return gcsCached;
@@ -2109,8 +2120,34 @@ app.get('/downloads/CrankIt-v1.0.0.apk', (_req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=300');
   res.sendFile(path.join(distDir, 'downloads', 'CrankIt-v1.0.0.apk'));
 });
-app.use(express.static(distDir));
+app.get('/sw.js', (_req, res) => {
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.sendFile(path.join(distDir, 'sw.js'));
+});
+app.use(
+  '/assets',
+  express.static(path.join(distDir, 'assets'), {
+    maxAge: '365d',
+    immutable: true,
+  })
+);
+app.use(
+  express.static(distDir, {
+    setHeaders(res, filePath) {
+      if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
+        res.setHeader('Cache-Control', 'no-cache');
+      } else if (
+        filePath.includes(`${path.sep}icons${path.sep}`) ||
+        filePath.includes(`${path.sep}demo-cars${path.sep}`)
+      ) {
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+      }
+    },
+  })
+);
 app.get('*', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(distDir, 'index.html'));
 });
 

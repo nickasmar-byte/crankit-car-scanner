@@ -65,19 +65,41 @@ import {
   parseUserProfileDoc,
 } from './utils/social';
 import { ScannerHud } from './components/ScannerHud';
-import { GarageView } from './components/GarageView';
-import { QuickLookupModal } from './components/QuickLookupModal';
-import { RetroChecklistModal } from './components/RetroChecklistModal';
-import { VisionSettingsModal } from './components/VisionSettingsModal';
-import { BrandChecklistModal } from './components/BrandChecklistModal';
-import { PublicGarageModal } from './components/PublicGarageModal';
 import { AchievementUnlockOverlay } from './components/AchievementUnlockOverlay';
 import {
-  playAchievementFanfare,
   playLockChime,
   playRadarPing,
   triggerHaptic,
 } from './sound';
+
+const GarageView = React.lazy(() =>
+  import('./components/GarageView').then((m) => ({ default: m.GarageView }))
+);
+const QuickLookupModal = React.lazy(() =>
+  import('./components/QuickLookupModal').then((m) => ({
+    default: m.QuickLookupModal,
+  }))
+);
+const RetroChecklistModal = React.lazy(() =>
+  import('./components/RetroChecklistModal').then((m) => ({
+    default: m.RetroChecklistModal,
+  }))
+);
+const VisionSettingsModal = React.lazy(() =>
+  import('./components/VisionSettingsModal').then((m) => ({
+    default: m.VisionSettingsModal,
+  }))
+);
+const BrandChecklistModal = React.lazy(() =>
+  import('./components/BrandChecklistModal').then((m) => ({
+    default: m.BrandChecklistModal,
+  }))
+);
+const PublicGarageModal = React.lazy(() =>
+  import('./components/PublicGarageModal').then((m) => ({
+    default: m.PublicGarageModal,
+  }))
+);
 
 type ActiveTab = 'scanner' | 'garage';
 
@@ -1589,26 +1611,34 @@ export default function App() {
           }}
         />
       ) : (
-        <GarageView
-          user={user}
-          userProfile={userProfile}
-          friendProfiles={friendProfiles}
-          vehicles={garageVehicles}
-          landmarks={garageLandmarks}
-          loading={garageLoading}
-          soundEnabled={soundEnabled}
-          authFallback={authFallback}
-          onSignIn={handleSignIn}
-          onSignOut={handleSignOut}
-          onToggleFavorite={handleToggleFavorite}
-          onDelete={handleDeleteVehicle}
-          onToggleLandmarkFavorite={handleToggleLandmarkFavorite}
-          onDeleteLandmark={handleDeleteLandmark}
-          onAddFriendByCode={handleAddFriendByCode}
-          onRemoveFriend={handleRemoveFriend}
-          onPreviewAchievement={(payload) => setAchievementQueue([payload])}
-          onBackToScanner={() => setActiveTab('scanner')}
-        />
+        <React.Suspense
+          fallback={
+            <main className="oneui-garage">
+              <div className="garage-loading">Opening Garage…</div>
+            </main>
+          }
+        >
+          <GarageView
+            user={user}
+            userProfile={userProfile}
+            friendProfiles={friendProfiles}
+            vehicles={garageVehicles}
+            landmarks={garageLandmarks}
+            loading={garageLoading}
+            soundEnabled={soundEnabled}
+            authFallback={authFallback}
+            onSignIn={handleSignIn}
+            onSignOut={handleSignOut}
+            onToggleFavorite={handleToggleFavorite}
+            onDelete={handleDeleteVehicle}
+            onToggleLandmarkFavorite={handleToggleLandmarkFavorite}
+            onDeleteLandmark={handleDeleteLandmark}
+            onAddFriendByCode={handleAddFriendByCode}
+            onRemoveFriend={handleRemoveFriend}
+            onPreviewAchievement={(payload) => setAchievementQueue([payload])}
+            onBackToScanner={() => setActiveTab('scanner')}
+          />
+        </React.Suspense>
       )}
 
       {/* One UI 8.5 Signature Floating Liquid Glass Capsule Navigation */}
@@ -1657,92 +1687,94 @@ export default function App() {
         </div>
       )}
 
-      {lookupOpen && (
-        <QuickLookupModal
-          catalog={catalog}
-          aiVisionReady={aiVisionReady}
-          isLoading={lookupLoading}
-          errorMsg={lookupError}
-          onSelectTarget={(id) => handleQuickLookup({ targetId: id })}
-          onSubmitCustomQuery={(q) => handleQuickLookup({ quickQuery: q })}
-          onClose={() => setLookupOpen(false)}
-        />
-      )}
+      <React.Suspense fallback={null}>
+        {lookupOpen && (
+          <QuickLookupModal
+            catalog={catalog}
+            aiVisionReady={aiVisionReady}
+            isLoading={lookupLoading}
+            errorMsg={lookupError}
+            onSelectTarget={(id) => handleQuickLookup({ targetId: id })}
+            onSubmitCustomQuery={(q) => handleQuickLookup({ quickQuery: q })}
+            onClose={() => setLookupOpen(false)}
+          />
+        )}
 
-      {settingsOpen && (
-        <VisionSettingsModal
-          serverVisionReady={serverVisionReady}
-          geminiKey={geminiKey}
-          tapToScan={tapToScan}
-          soundEnabled={soundEnabled}
-          geoTagEnabled={geoTagEnabled}
-          geoTagStatusText={geoTagStatusText}
-          radarEnabled={radarEnabled}
-          radarStatusText={radarStatusText}
-          pushEnabled={pushEnabled}
-          notificationPermission={notifPerm}
-          onSaveGeminiKey={handleSaveGeminiKey}
-          onToggleTapToScan={() => setTapToScan((t) => !t)}
-          onToggleSound={() => setSoundEnabled((s) => !s)}
-          onToggleGeoTag={handleToggleGeoTag}
-          onToggleRadar={handleToggleRadar}
-          onRefreshRadar={handleRefreshRadar}
-          onTogglePush={handleTogglePush}
-          onClose={() => setSettingsOpen(false)}
-        />
-      )}
+        {settingsOpen && (
+          <VisionSettingsModal
+            serverVisionReady={serverVisionReady}
+            geminiKey={geminiKey}
+            tapToScan={tapToScan}
+            soundEnabled={soundEnabled}
+            geoTagEnabled={geoTagEnabled}
+            geoTagStatusText={geoTagStatusText}
+            radarEnabled={radarEnabled}
+            radarStatusText={radarStatusText}
+            pushEnabled={pushEnabled}
+            notificationPermission={notifPerm}
+            onSaveGeminiKey={handleSaveGeminiKey}
+            onToggleTapToScan={() => setTapToScan((t) => !t)}
+            onToggleSound={() => setSoundEnabled((s) => !s)}
+            onToggleGeoTag={handleToggleGeoTag}
+            onToggleRadar={handleToggleRadar}
+            onRefreshRadar={handleRefreshRadar}
+            onTogglePush={handleTogglePush}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
 
-      {inspectingAchievement && (
-        <BrandChecklistModal
-          progress={inspectingAchievement}
-          onClose={() => setInspectingAchievement(null)}
-        />
-      )}
+        {inspectingAchievement && (
+          <BrandChecklistModal
+            progress={inspectingAchievement}
+            onClose={() => setInspectingAchievement(null)}
+          />
+        )}
 
-      {inspectingRetro && (
-        <RetroChecklistModal
-          progress={inspectingRetro}
-          onClose={() => setInspectingRetro(null)}
-        />
-      )}
+        {inspectingRetro && (
+          <RetroChecklistModal
+            progress={inspectingRetro}
+            onClose={() => setInspectingRetro(null)}
+          />
+        )}
 
-      {sharedGarageOpen && (
-        <PublicGarageModal
-          profile={sharedGarageProfile}
-          loading={sharedGarageLoading}
-          errorMsg={sharedGarageError}
-          isOwnProfile={
-            Boolean(sharedGarageProfile) && sharedGarageProfile?.uid === user?.uid
-          }
-          isAlreadyFriend={
-            Boolean(sharedGarageProfile) &&
-            friendEntries.some((f) => f.friendUid === sharedGarageProfile?.uid)
-          }
-          isSignedIn={Boolean(user)}
-          addingFriend={addingSharedFriend}
-          onAddFriend={async (code) => {
-            setAddingSharedFriend(true);
-            const res = await handleAddFriendByCode(code);
-            if (!res.ok) setSharedGarageError(res.message);
-            setAddingSharedFriend(false);
-          }}
-          onSignIn={() => {
-            handleSignIn();
-          }}
-          onClose={() => {
-            setSharedGarageOpen(false);
-            setSharedGarageProfile(null);
-            setSharedGarageError(null);
-            try {
-              const url = new URL(window.location.href);
-              url.searchParams.delete('garage');
-              window.history.replaceState({}, '', url.pathname + url.search);
-            } catch {
-              // ignore
+        {sharedGarageOpen && (
+          <PublicGarageModal
+            profile={sharedGarageProfile}
+            loading={sharedGarageLoading}
+            errorMsg={sharedGarageError}
+            isOwnProfile={
+              Boolean(sharedGarageProfile) && sharedGarageProfile?.uid === user?.uid
             }
-          }}
-        />
-      )}
+            isAlreadyFriend={
+              Boolean(sharedGarageProfile) &&
+              friendEntries.some((f) => f.friendUid === sharedGarageProfile?.uid)
+            }
+            isSignedIn={Boolean(user)}
+            addingFriend={addingSharedFriend}
+            onAddFriend={async (code) => {
+              setAddingSharedFriend(true);
+              const res = await handleAddFriendByCode(code);
+              if (!res.ok) setSharedGarageError(res.message);
+              setAddingSharedFriend(false);
+            }}
+            onSignIn={() => {
+              handleSignIn();
+            }}
+            onClose={() => {
+              setSharedGarageOpen(false);
+              setSharedGarageProfile(null);
+              setSharedGarageError(null);
+              try {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('garage');
+                window.history.replaceState({}, '', url.pathname + url.search);
+              } catch {
+                // ignore
+              }
+            }}
+          />
+        )}
+      </React.Suspense>
     </div>
   );
 }

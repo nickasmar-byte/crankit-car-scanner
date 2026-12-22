@@ -1,12 +1,13 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" style="background-color:#06030a">
   <head>
     <meta charset="UTF-8" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#06030a" />
+    <meta name="color-scheme" content="dark" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="CrankIt!" />
@@ -22,15 +23,104 @@
     />
     <meta property="og:title" content="CrankIt! — Real-Time Vehicle &amp; Landmark Scanner" />
     <meta property="og:image" content="/icons/icon-512.png" />
+
+    <!-- Critical inline dark shell prevents any white flash before CSS/JS loads -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background-color: #06030a;
+        color: #ffffff;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      #crankit-boot-splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: radial-gradient(
+            circle at 50% 42%,
+            rgba(255, 42, 133, 0.16) 0%,
+            rgba(62, 242, 255, 0.06) 36%,
+            #06030a 72%
+          ),
+          #06030a;
+        z-index: 1;
+      }
+      #crankit-boot-splash .boot-icon-ring {
+        width: 84px;
+        height: 84px;
+        border-radius: 24px;
+        padding: 3px;
+        background: linear-gradient(135deg, #3ef2ff, #ff2a85, #ff8c42);
+        box-shadow: 0 12px 34px rgba(255, 42, 133, 0.34);
+        animation: crankitBootPulse 1.4s ease-in-out infinite;
+      }
+      #crankit-boot-splash img {
+        width: 100%;
+        height: 100%;
+        border-radius: 21px;
+        display: block;
+        object-fit: cover;
+      }
+      #crankit-boot-splash .boot-title {
+        font-size: 22px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        color: #ffffff;
+      }
+      #crankit-boot-splash .boot-sub {
+        font-size: 12px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: rgba(255, 206, 235, 0.72);
+      }
+      @keyframes crankitBootPulse {
+        0%,
+        100% {
+          transform: scale(1);
+          opacity: 0.96;
+        }
+        50% {
+          transform: scale(1.04);
+          opacity: 1;
+        }
+      }
+    </style>
+
+    <!-- Non-render-blocking Google Fonts so slow networks never stall first paint -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="crankit-boot-splash" aria-label="Loading CrankIt!">
+        <div class="boot-icon-ring">
+          <img src="/icons/icon-192.png" alt="CrankIt!" width="78" height="78" />
+        </div>
+        <div class="boot-title">CrankIt!</div>
+        <div class="boot-sub">Warming up optics…</div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
