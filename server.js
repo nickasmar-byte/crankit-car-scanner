@@ -1003,6 +1003,361 @@ app.get('/api/catalog', (_req, res) => {
   res.json({ vehicles: VEHICLE_CATALOG });
 });
 
+const WIKIMEDIA_UA = 'CrankIt-CarScanner/1.0 (https://crankit.cloud.run)';
+const ALLOWED_STOCK_IMAGE_HOSTS = new Set([
+  'upload.wikimedia.org',
+  'thumb.wikimedia.org',
+]);
+const STOCK_CACHE_MAX = 350;
+const STOCK_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const STOCK_FALLBACK_TTL_MS = 2 * 60 * 60 * 1000;
+const stockPhotoCache = new Map();
+const stockPhotoInflight = new Map();
+
+const BAD_PHOTO_NAME_RE =
+  /interior|engine|wheel|rim|badge|emblem|logo|rear|back|dash|seat|cockpit|detail|wreck|crash|police|taxi|burned|diagram|blueprint|flag|symbol|wordmark|icon|map|chart|patent|sketch|key|fob|trunk|boot|door|mirror|headlight|taillight|\.svg/i;
+const SPECIAL_VARIANT_RE = /\b(6x6|limo|limousine|hearse|race|racing|rally|concept|nascar|dtm|gt3\s*cup|gt4|f1|ambulance|fire\s*truck)\b/i;
+const TRIM_STRIP_RE =
+  /\b(competition|redeye|widebody|pur\s*sport|rubicon\s*392|rubicon|dark\s*horse|nismo|type\s*r|srt\s*hellcat|hellcat|track\s*pack|final\s*edition|cyberbeast|xdrive|biturbo|assetto\s*fiorano|performance|limited|touring|platinum|denali|high\s*country|king\s*ranch|lariat|xlt|xse|xle|se|le|lx|ex|ltz|lt|ls|ss|gt|rs|st|sv|sr|sl|awd|4wd|4x4|fwd|rwd|hybrid|phev|ev)\b/gi;
+
+function escapeXml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function buildStudioFallbackSvg(make, model, year, bodyType) {
+  const bt = (bodyType || '').toLowerCase();
+  const isTruck = /truck|pickup|off-road|cybertruck/.test(bt);
+  const isSuv = /suv|crossover|van|wagon/.test(bt);
+  const isSuper = /super|hyper|coupe|sport|muscle|classic/.test(bt);
+
+  let carPath =
+    'M58 182 L68 152 Q78 138 112 132 L162 112 Q198 100 258 102 L318 112 Q358 122 396 140 L432 148 Q446 152 446 172 L446 184 L416 184 A30 30 0 0 0 356 184 L154 184 A30 30 0 0 0 94 184 Z';
+  let glassPath =
+    'M138 132 L176 116 Q210 107 254 108 L302 116 L328 134 Z';
+
+  if (isTruck) {
+    carPath =
+      'M52 182 L54 134 L196 134 L214 102 L322 102 L354 132 L434 140 Q448 144 448 172 L448 184 L418 184 A32 32 0 0 0 354 184 L156 184 A32 32 0 0 0 92 184 Z';
+    glassPath = 'M222 108 L314 108 L340 132 L212 132 Z';
+  } else if (isSuv) {
+    carPath =
+      'M58 182 L64 142 L94 104 L306 102 L354 132 L432 142 Q446 148 446 172 L446 184 L416 184 A31 31 0 0 0 354 184 L156 184 A31 31 0 0 0 94 184 Z';
+    glassPath = 'M106 110 L298 109 L338 133 L94 133 Z';
+  } else if (isSuper) {
+    carPath =
+      'M54 184 L74 156 Q96 144 142 138 L196 114 Q236 104 288 112 L348 132 L428 148 Q448 154 446 176 L444 184 L414 184 A29 29 0 0 0 356 184 L154 184 A29 29 0 0 0 96 184 Z';
+    glassPath = 'M162 136 L204 118 Q242 110 282 116 L326 134 Z';
+  }
+
+  const label = escapeXml(`${year ? `${year} ` : ''}${make} ${model}`.trim().slice(0, 36));
+  const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 310" width="500" height="310">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#141122"/>
+      <stop offset="55%" stop-color="#19132b"/>
+      <stop offset="100%" stop-color="#101828"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="62%" r="48%">
+      <stop offset="0%" stop-color="#ff2a85" stop-opacity="0.28"/>
+      <stop offset="60%" stop-color="#00e5ff" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2ee8ff" stop-opacity="0.88"/>
+      <stop offset="52%" stop-color="#ff4ea3" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#ff9948" stop-opacity="0.92"/>
+    </linearGradient>
+  </defs>
+  <rect width="500" height="310" fill="url(#bg)"/>
+  <ellipse cx="250" cy="204" rx="215" ry="72" fill="url(#glow)"/>
+  <ellipse cx="250" cy="212" rx="188" ry="11" fill="#06070d" opacity="0.72"/>
+  <path d="${carPath}" fill="#1b1a2e" stroke="url(#body)" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="${glassPath}" fill="#0d1324" stroke="rgba(255,255,255,0.22)" stroke-width="1.6"/>
+  <circle cx="124" cy="184" r="24" fill="#0d0e17" stroke="url(#body)" stroke-width="3"/>
+  <circle cx="124" cy="184" r="10" fill="rgba(255,255,255,0.22)"/>
+  <circle cx="386" cy="184" r="24" fill="#0d0e17" stroke="url(#body)" stroke-width="3"/>
+  <circle cx="386" cy="184" r="10" fill="rgba(255,255,255,0.22)"/>
+  <text x="250" y="266" text-anchor="middle" fill="#e8ecff" font-family="system-ui,-apple-system,sans-serif" font-size="16" font-weight="700" letter-spacing="0.4" opacity="0.9">${label}</text>
+  <text x="250" y="286" text-anchor="middle" fill="#8fa2c9" font-family="system-ui,-apple-system,sans-serif" font-size="11" font-weight="600" letter-spacing="1.6">CRANKIT! STUDIO</text>
+</svg>`;
+  return {
+    buffer: Buffer.from(svg, 'utf8'),
+    contentType: 'image/svg+xml; charset=utf-8',
+    isFallback: true,
+  };
+}
+
+function isAllowedWikimediaUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'https:' && ALLOWED_STOCK_IMAGE_HOSTS.has(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function tokenizeVehicleName(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter((t) => t.length >= 2);
+}
+
+function unwantedSpecialVariant(candidateTitle, requestedFull) {
+  const match = SPECIAL_VARIANT_RE.exec(candidateTitle);
+  if (!match) return false;
+  return !new RegExp(`\\b${match[1].replace(/\s+/g, '\\s*')}\\b`, 'i').test(requestedFull);
+}
+
+async function resolveWikimediaStockUrl(make, model, year) {
+  const fullRequested = `${year ? `${year} ` : ''}${make} ${model}`.trim();
+  const makeTokens = tokenizeVehicleName(make);
+  const modelTokens = tokenizeVehicleName(model);
+  const requiredTokens = [...new Set([...makeTokens, ...modelTokens])];
+
+  // Tier 1: Wikimedia Commons exterior front-angle photo matching year + make + model
+  try {
+    const commonsQuery = year
+      ? `${year} ${make} ${model} front`
+      : `${make} ${model} front`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(
+        commonsQuery
+      )}&gsrlimit=8&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=500&format=json&origin=*`;
+      const resp = await fetch(url, {
+        signal: controller.signal,
+        headers: { 'User-Agent': WIKIMEDIA_UA },
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        const pages = Object.values(data?.query?.pages || {}).sort(
+          (a, b) => (a.index || 0) - (b.index || 0)
+        );
+        let bestUrl = null;
+        let bestScore = -1;
+
+        for (const p of pages) {
+          const info = p?.imageinfo?.[0];
+          const thumbUrl = info?.thumburl;
+          const title = String(p?.title || '');
+          if (!thumbUrl || !isAllowedWikimediaUrl(thumbUrl)) continue;
+          if (
+            info.mime !== 'image/jpeg' &&
+            info.mime !== 'image/png' &&
+            info.mime !== 'image/webp'
+          ) {
+            continue;
+          }
+          if (!info.width || !info.height || info.width < 400 || info.height < 220) continue;
+          const ratio = info.width / info.height;
+          if (ratio < 1.1 || ratio > 2.4) continue;
+          if (BAD_PHOTO_NAME_RE.test(title)) continue;
+          if (unwantedSpecialVariant(title, fullRequested)) continue;
+
+          const lowerTitle = title.toLowerCase();
+          const hasMake = makeTokens.some((t) => lowerTitle.includes(t));
+          const hasModel = modelTokens.some((t) => lowerTitle.includes(t));
+          if (!hasMake && !hasModel) continue;
+          if (modelTokens.length > 0 && !hasModel) continue;
+
+          let score = 0;
+          if (hasMake) score += 3;
+          if (hasModel) score += 4;
+          if (year && lowerTitle.includes(String(year))) score += 4;
+          if (/\bfront\b/i.test(title)) score += 3;
+          if (ratio >= 1.25 && ratio <= 1.9) score += 2;
+          if (score > bestScore) {
+            bestScore = score;
+            bestUrl = thumbUrl;
+          }
+        }
+
+        if (bestUrl && bestScore >= 7) {
+          return bestUrl;
+        }
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    // Fall through to Wikipedia lookup
+  }
+
+  // Tier 2: Wikipedia article pageimage cascade
+  const baseModel = model.replace(TRIM_STRIP_RE, ' ').replace(/\s+/g, ' ').trim();
+  const wikiQueries = [`${make} ${model}`];
+  if (baseModel && baseModel.toLowerCase() !== model.toLowerCase()) {
+    wikiQueries.push(`${make} ${baseModel}`);
+  }
+  if (year && year < 2005) {
+    wikiQueries.unshift(`${year} ${make} ${model}`);
+  }
+
+  for (const q of wikiQueries) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const url = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
+        q
+      )}&gsrlimit=5&prop=pageimages&piprop=thumbnail|name&pithumbsize=500&format=json&origin=*`;
+      const resp = await fetch(url, {
+        signal: controller.signal,
+        headers: { 'User-Agent': WIKIMEDIA_UA },
+      });
+      if (!resp.ok) continue;
+      const data = await resp.json();
+      const pages = Object.values(data?.query?.pages || {}).sort(
+        (a, b) => (a.index || 0) - (b.index || 0)
+      );
+
+      let bestUrl = null;
+      let bestScore = -1;
+
+      for (const p of pages) {
+        const thumb = p?.thumbnail;
+        const src = thumb?.source;
+        const imgName = String(p?.pageimage || '');
+        const pageTitle = String(p?.title || '');
+        if (!src || !isAllowedWikimediaUrl(src)) continue;
+        if (BAD_PHOTO_NAME_RE.test(imgName)) continue;
+        if (unwantedSpecialVariant(pageTitle, fullRequested)) continue;
+        if (unwantedSpecialVariant(imgName, fullRequested)) continue;
+        if (thumb.width && thumb.height && thumb.width < thumb.height) continue;
+
+        const lowerTitle = pageTitle.toLowerCase();
+        const lowerImg = imgName.toLowerCase();
+        const titleMatches = requiredTokens.filter((t) => lowerTitle.includes(t)).length;
+        const hasAny =
+          titleMatches > 0 || requiredTokens.some((t) => lowerImg.includes(t));
+        if (!hasAny) continue;
+
+        let score = titleMatches * 4 - (p.index || 0);
+        if (year && (lowerTitle.includes(String(year)) || lowerImg.includes(String(year)))) {
+          score += 3;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          bestUrl = src;
+        }
+      }
+
+      if (bestUrl) return bestUrl;
+    } catch {
+      // Try next query
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return null;
+}
+
+async function fetchStockPhotoPayload(make, model, year, bodyType) {
+  const imageUrl = await resolveWikimediaStockUrl(make, model, year);
+  if (imageUrl && isAllowedWikimediaUrl(imageUrl)) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    try {
+      const resp = await fetch(imageUrl, {
+        signal: controller.signal,
+        headers: { 'User-Agent': WIKIMEDIA_UA },
+      });
+      if (resp.ok) {
+        const ct = resp.headers.get('content-type') || 'image/jpeg';
+        if (/^image\/(jpeg|png|webp)/i.test(ct)) {
+          const ab = await resp.arrayBuffer();
+          if (ab.byteLength > 1000 && ab.byteLength <= 1_500_000) {
+            return {
+              buffer: Buffer.from(ab),
+              contentType: ct.split(';')[0].trim(),
+              isFallback: false,
+            };
+          }
+        }
+      }
+    } catch {
+      // Fall back to studio SVG
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return buildStudioFallbackSvg(make, model, year, bodyType);
+}
+
+app.get('/api/stock-photo', async (req, res) => {
+  const make = cleanStr(req.query?.make, 50, '');
+  const model = cleanStr(req.query?.model, 70, '');
+  const bodyType = cleanStr(req.query?.bodyType, 40, '');
+  const rawYear = Number(req.query?.year);
+  const year =
+    Number.isFinite(rawYear) && rawYear >= 1900 && rawYear <= 2030
+      ? Math.round(rawYear)
+      : 0;
+
+  if (!make && !model) {
+    return res.status(400).json({ error: 'Vehicle make or model is required.' });
+  }
+
+  const cacheKey = `${year}|${make.toLowerCase()}|${model.toLowerCase()}|${bodyType.toLowerCase()}`;
+  const now = Date.now();
+  const cached = stockPhotoCache.get(cacheKey);
+  if (cached && now - cached.cachedAt < cached.ttlMs) {
+    // Refresh LRU order
+    stockPhotoCache.delete(cacheKey);
+    stockPhotoCache.set(cacheKey, cached);
+    res.setHeader('Content-Type', cached.contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+    return res.send(cached.buffer);
+  }
+
+  try {
+    let inflight = stockPhotoInflight.get(cacheKey);
+    if (!inflight) {
+      inflight = fetchStockPhotoPayload(make, model, year, bodyType).finally(() => {
+        stockPhotoInflight.delete(cacheKey);
+      });
+      stockPhotoInflight.set(cacheKey, inflight);
+    }
+
+    const result = await inflight;
+    if (stockPhotoCache.size >= STOCK_CACHE_MAX) {
+      const oldestKey = stockPhotoCache.keys().next().value;
+      if (oldestKey !== undefined) stockPhotoCache.delete(oldestKey);
+    }
+    stockPhotoCache.set(cacheKey, {
+      ...result,
+      cachedAt: Date.now(),
+      ttlMs: result.isFallback ? STOCK_FALLBACK_TTL_MS : STOCK_CACHE_TTL_MS,
+    });
+
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader(
+      'Cache-Control',
+      result.isFallback
+        ? 'public, max-age=3600'
+        : 'public, max-age=86400, stale-while-revalidate=604800'
+    );
+    return res.send(result.buffer);
+  } catch (err) {
+    console.error('Stock photo error:', err);
+    const fallback = buildStudioFallbackSvg(make, model, year, bodyType);
+    res.setHeader('Content-Type', fallback.contentType);
+    res.setHeader('Cache-Control', 'public, max-age=600');
+    return res.send(fallback.buffer);
+  }
+});
+
 const US_STATE_ABBR = {
   Alabama: 'AL', Alaska: 'AK', Arizona: 'AZ', Arkansas: 'AR', California: 'CA',
   Colorado: 'CO', Connecticut: 'CT', Delaware: 'DE', 'District of Columbia': 'DC',

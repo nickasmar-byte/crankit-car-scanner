@@ -271,11 +271,11 @@ export const ScannerHud: React.FC<ScannerHudProps> = ({
           scanSource: 'street_range',
         };
         if (rangeImgRef.current && rangeImgRef.current.complete) {
-          thumbDataUrl = await captureCanvasThumbnail(rangeImgRef.current, 360, 0.6);
+          thumbDataUrl = await captureCanvasThumbnail(rangeImgRef.current, 640, 0.72);
         }
       } else if (viewMode === 'camera' && videoRef.current && cameraReady) {
         const frameDataUrl = await captureFrameForVision(videoRef.current, 1024, 0.8);
-        thumbDataUrl = await captureCanvasThumbnail(videoRef.current, 360, 0.6);
+        thumbDataUrl = await captureCanvasThumbnail(videoRef.current, 640, 0.72);
         payload = {
           imageDataUrl: frameDataUrl,
           scanSource: 'camera_ai',

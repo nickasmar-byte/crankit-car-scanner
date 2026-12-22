@@ -38,6 +38,7 @@ import { ReadoutCard } from './ReadoutCard';
 import { LandmarkReadoutCard } from './LandmarkReadoutCard';
 import { BrandChecklistModal } from './BrandChecklistModal';
 import { PublicGarageModal } from './PublicGarageModal';
+import { StockCarImage } from './StockCarImage';
 
 interface GarageViewProps {
   user: User | null;
@@ -574,18 +575,16 @@ export const GarageView: React.FC<GarageViewProps> = ({
                       setSelectedVehicle(v);
                     }}
                   >
-                    <div className="car-card-thumb-wrap">
-                      {v.thumbnailDataUrl ? (
-                        <img
-                          src={v.thumbnailDataUrl}
-                          alt={`${v.year} ${v.make} ${v.model}`}
-                          className="car-card-thumb"
-                        />
-                      ) : (
-                        <div className="car-card-placeholder">
-                          <Car size={24} />
-                        </div>
-                      )}
+                    <div className="car-card-thumb-wrap stock-catalog-thumb">
+                      <StockCarImage
+                        make={v.make}
+                        model={v.model}
+                        year={v.year}
+                        bodyType={v.bodyType}
+                        alt={`${v.year} ${v.make} ${v.model}`}
+                        className="car-card-thumb"
+                        iconSize={24}
+                      />
                     </div>
 
                     <div className="car-card-content">
@@ -993,18 +992,15 @@ export const GarageView: React.FC<GarageViewProps> = ({
                     className="public-recent-card clickable"
                     onClick={() => setInspectingProfile(friend)}
                   >
-                    <div className="public-recent-thumb-wrap">
-                      {car.thumbnailDataUrl ? (
-                        <img
-                          src={car.thumbnailDataUrl}
-                          alt={`${car.year} ${car.make} ${car.model}`}
-                          className="car-card-thumb"
-                        />
-                      ) : (
-                        <div className="car-card-placeholder">
-                          <Car size={18} />
-                        </div>
-                      )}
+                    <div className="public-recent-thumb-wrap stock-catalog-thumb">
+                      <StockCarImage
+                        make={car.make}
+                        model={car.model}
+                        year={car.year}
+                        alt={`${car.year} ${car.make} ${car.model}`}
+                        className="car-card-thumb"
+                        iconSize={18}
+                      />
                     </div>
                     <div className="public-recent-body">
                       <span className="friend-feed-byline">

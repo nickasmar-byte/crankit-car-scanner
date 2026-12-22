@@ -60,11 +60,24 @@ export async function captureCanvasThumbnail(
     if (!ctx) return undefined;
     ctx.drawImage(source, 0, 0, w, h);
 
-    const dataUrl = canvas.toDataURL('image/jpeg', quality);
+    let dataUrl = canvas.toDataURL('image/jpeg', quality);
     if (dataUrl.length > 110_000) {
-      return canvas.toDataURL('image/jpeg', 0.42).slice(0, 115_000);
+      dataUrl = canvas.toDataURL('image/jpeg', 0.56);
     }
-    return dataUrl;
+    if (dataUrl.length > 110_000) {
+      dataUrl = canvas.toDataURL('image/jpeg', 0.42);
+    }
+    if (dataUrl.length > 110_000) {
+      const smallCanvas = document.createElement('canvas');
+      smallCanvas.width = Math.max(1, Math.round(w * 0.65));
+      smallCanvas.height = Math.max(1, Math.round(h * 0.65));
+      const smallCtx = smallCanvas.getContext('2d');
+      if (smallCtx) {
+        smallCtx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
+        dataUrl = smallCanvas.toDataURL('image/jpeg', 0.52);
+      }
+    }
+    return dataUrl.length <= 115_000 ? dataUrl : undefined;
   } catch {
     return undefined;
   }

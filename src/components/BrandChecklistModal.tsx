@@ -3,6 +3,7 @@ import { Award, Check, Circle, Trophy, X } from 'lucide-react';
 import type { BrandAchievementProgress } from '../data/usBrandModels';
 import type { SavedVehicle } from '../types';
 import { formatUsd } from '../utils/format';
+import { StockCarImage } from './StockCarImage';
 
 interface BrandChecklistModalProps {
   progress: BrandAchievementProgress;
@@ -113,12 +114,18 @@ export const BrandChecklistModal: React.FC<BrandChecklistModalProps> = ({
                   </div>
                 </div>
 
-                {sample?.thumbnailDataUrl ? (
-                  <img
-                    src={sample.thumbnailDataUrl}
-                    alt={`${def.brand} ${item.modelName}`}
-                    className="checklist-mini-thumb"
-                  />
+                {sample ? (
+                  <div className="checklist-mini-thumb-wrap">
+                    <StockCarImage
+                      make={sample.make}
+                      model={sample.model}
+                      year={sample.year}
+                      bodyType={sample.bodyType}
+                      alt={`${def.brand} ${item.modelName}`}
+                      className="checklist-mini-thumb"
+                      iconSize={14}
+                    />
+                  </div>
                 ) : (
                   <span className="checklist-missing-tag">
                     {item.scanned ? 'SCANNED' : 'MISSING'}

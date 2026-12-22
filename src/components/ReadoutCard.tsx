@@ -3,11 +3,13 @@ import {
   BadgeCheck,
   Banknote,
   Bookmark,
+  Camera,
   Check,
   FileText,
   Gauge,
   KeyRound,
   MapPin,
+  Maximize2,
   RotateCcw,
   Share2,
   Shield,
@@ -23,6 +25,7 @@ import {
   securityTone,
 } from '../utils/format';
 import { CollectorCardModal } from './CollectorCardModal';
+import { StockCarImage } from './StockCarImage';
 
 interface ReadoutCardProps {
   vehicle: VehicleTelemetry;
@@ -57,6 +60,7 @@ export const ReadoutCard: React.FC<ReadoutCardProps> = ({
   mode = 'hud',
 }) => {
   const [shareOpen, setShareOpen] = useState(false);
+  const [photoExpanded, setPhotoExpanded] = useState(false);
 
   const shareText = [
     `CrankIt! // ${vehicle.year} ${vehicle.make} ${vehicle.model} (${vehicle.trim})`,
@@ -102,13 +106,17 @@ export const ReadoutCard: React.FC<ReadoutCardProps> = ({
         </div>
 
         <div className="sheet-header-right">
-          {vehicle.thumbnailDataUrl && (
-            <img
-              src={vehicle.thumbnailDataUrl}
-              alt={`${vehicle.make} ${vehicle.model}`}
+          <div className="sheet-thumb-wrap">
+            <StockCarImage
+              make={vehicle.make}
+              model={vehicle.model}
+              year={vehicle.year}
+              bodyType={vehicle.bodyType}
+              alt={`${vehicle.year} ${vehicle.make} ${vehicle.model}`}
               className="sheet-thumb"
+              iconSize={18}
             />
-          )}
+          </div>
           {mode === 'modal' && onClose && (
             <button
               type="button"
@@ -310,6 +318,79 @@ export const ReadoutCard: React.FC<ReadoutCardProps> = ({
           </button>
         )}
       </div>
+
+      {/* User's Actual Spotted Photo at the Bottom of Stats */}
+      {vehicle.thumbnailDataUrl && (
+        <div className="spotted-photo-section">
+          <div className="spotted-photo-header">
+            <span className="spotted-photo-label">
+              <Camera size={13} /> YOUR SPOTTED PHOTO
+            </span>
+            <button
+              type="button"
+              className="spotted-photo-expand-btn"
+              onClick={() => setPhotoExpanded(true)}
+              aria-label="View full spotted photo"
+            >
+              <Maximize2 size={12} /> Full View
+            </button>
+          </div>
+          <button
+            type="button"
+            className="spotted-photo-frame"
+            onClick={() => setPhotoExpanded(true)}
+            aria-label={`Inspect your captured photo of ${vehicle.year} ${vehicle.make} ${vehicle.model}`}
+          >
+            <img
+              src={vehicle.thumbnailDataUrl}
+              alt={`Your spotted photo of ${vehicle.year} ${vehicle.make} ${vehicle.model}`}
+              className="spotted-photo-img"
+            />
+          </button>
+        </div>
+      )}
+
+      {photoExpanded && vehicle.thumbnailDataUrl && (
+        <div
+          className="spotted-lightbox-backdrop"
+          onClick={(e) => {
+            e.stopPropagation();
+            setPhotoExpanded(false);
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Spotted photo full view"
+        >
+          <div
+            className="spotted-lightbox-inner"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="spotted-lightbox-close"
+              onClick={() => setPhotoExpanded(false)}
+              aria-label="Close full photo"
+            >
+              <X size={20} />
+            </button>
+            <img
+              src={vehicle.thumbnailDataUrl}
+              alt={`Spotted ${vehicle.year} ${vehicle.make} ${vehicle.model}`}
+              className="spotted-lightbox-img"
+            />
+            <div className="spotted-lightbox-caption">
+              <strong>
+                {vehicle.year} {vehicle.make} {vehicle.model}
+              </strong>
+              {vehicle.scanLocationName && (
+                <span>
+                  <MapPin size={12} /> {vehicle.scanLocationName}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {shareOpen && (
         <CollectorCardModal

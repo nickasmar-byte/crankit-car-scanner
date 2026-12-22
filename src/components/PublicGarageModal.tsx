@@ -13,6 +13,7 @@ import {
 import type { UserProfile } from '../types';
 import { formatCompactUsd, formatUsd, rarityClassName } from '../utils/format';
 import { APK_DOWNLOAD_URL } from '../utils/social';
+import { StockCarImage } from './StockCarImage';
 
 interface PublicGarageModalProps {
   profile: UserProfile | null;
@@ -183,17 +184,14 @@ export const PublicGarageModal: React.FC<PublicGarageModalProps> = ({
                 {profile.recentVehicles.map((car) => (
                   <div key={car.id} className="public-recent-card">
                     <div className="public-recent-thumb-wrap">
-                      {car.thumbnailDataUrl ? (
-                        <img
-                          src={car.thumbnailDataUrl}
-                          alt={`${car.year} ${car.make} ${car.model}`}
-                          className="car-card-thumb"
-                        />
-                      ) : (
-                        <div className="car-card-placeholder">
-                          <Car size={18} />
-                        </div>
-                      )}
+                      <StockCarImage
+                        make={car.make}
+                        model={car.model}
+                        year={car.year}
+                        alt={`${car.year} ${car.make} ${car.model}`}
+                        className="car-card-thumb"
+                        iconSize={18}
+                      />
                     </div>
                     <div className="public-recent-body">
                       <div className="public-recent-top">
