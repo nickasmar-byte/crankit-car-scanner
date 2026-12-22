@@ -3,12 +3,14 @@ import {
   Award,
   Car,
   Check,
+  Clock,
   Copy,
   ExternalLink,
   Landmark,
   LogOut,
   MapPin,
   Share2,
+  Sparkles,
   Star,
   Trash2,
   Trophy,
@@ -28,6 +30,11 @@ import {
   computeBrandProgressForMake,
   type BrandAchievementProgress,
 } from '../data/usBrandModels';
+import {
+  computeAllRetroProgress,
+  getVehicleEraTag,
+  type RetroAchievementProgress,
+} from '../data/retroAchievements';
 import { formatCompactUsd, formatUsd, rarityClassName } from '../utils/format';
 import {
   buildGarageShareMessage,
@@ -37,6 +44,7 @@ import { triggerHaptic } from '../sound';
 import { ReadoutCard } from './ReadoutCard';
 import { LandmarkReadoutCard } from './LandmarkReadoutCard';
 import { BrandChecklistModal } from './BrandChecklistModal';
+import { RetroChecklistModal } from './RetroChecklistModal';
 import { PublicGarageModal } from './PublicGarageModal';
 import { StockCarImage } from './StockCarImage';
 
@@ -100,6 +108,8 @@ export const GarageView: React.FC<GarageViewProps> = ({
   const [selectedVehicle, setSelectedVehicle] = useState<SavedVehicle | null>(null);
   const [selectedLandmark, setSelectedLandmark] = useState<SavedLandmark | null>(null);
   const [activeChecklistBrandId, setActiveChecklistBrandId] = useState<string | null>(null);
+  const [activeRetroId, setActiveRetroId] = useState<string | null>(null);
+  const [trophySubTab, setTrophySubTab] = useState<'modern' | 'retro'>('modern');
   const [pressingCardId, setPressingCardId] = useState<string | null>(null);
   const [showAllBrands, setShowAllBrands] = useState<boolean>(false);
 
@@ -146,10 +156,24 @@ export const GarageView: React.FC<GarageViewProps> = ({
     [allBrandProgress]
   );
 
+  const retroProgress = useMemo(
+    () => computeAllRetroProgress(vehicles),
+    [vehicles]
+  );
+
+  const totalUnlockedTrophies = unlockedBrands.length + retroProgress.unlockedCount;
+
   const activeChecklist: BrandAchievementProgress | null = useMemo(() => {
     if (!activeChecklistBrandId) return null;
     return allBrandProgress.find((b) => b.def.id === activeChecklistBrandId) || null;
   }, [activeChecklistBrandId, allBrandProgress]);
+
+  const activeRetro: RetroAchievementProgress | null = useMemo(() => {
+    if (!activeRetroId) return null;
+    const eraMatch = retroProgress.eras.find((e) => e.def.id === activeRetroId);
+    if (eraMatch) return eraMatch;
+    return retroProgress.sets.find((s) => s.def.id === activeRetroId) || null;
+  }, [activeRetroId, retroProgress]);
 
   const filteredVehicles = useMemo(() => {
     const list = vehicles.filter((v) => {
@@ -383,7 +407,7 @@ export const GarageView: React.FC<GarageViewProps> = ({
                   landmarks.length === 1 ? 'landmark' : 'landmarks'
                 } discovered · ${totalPoints.toLocaleString()} PTS`
               : section === 'trophies'
-              ? `${unlockedBrands.length} of ${allBrandProgress.length} USA brands mastered`
+              ? `${unlockedBrands.length} modern brands · ${retroProgress.unlockedCount}/${retroProgress.totalCount} retro & classic trophies`
               : `${friendProfiles.length} ${
                   friendProfiles.length === 1 ? 'friend' : 'friends'
                 } linked${
@@ -422,7 +446,7 @@ export const GarageView: React.FC<GarageViewProps> = ({
               }`}
               onClick={() => setSection('trophies')}
             >
-              <Trophy size={14} /> Trophies ({unlockedBrands.length})
+              <Trophy size={14} /> Trophies ({totalUnlockedTrophies})
             </button>
             <button
               type="button"
@@ -638,6 +662,29 @@ export const GarageView: React.FC<GarageViewProps> = ({
                           >
                             {v.rarityTier.toUpperCase()}
                           </span>
+                          {(() => {
+                            const eraTag = getVehicleEraTag(v.year);
+                            if (!eraTag) return null;
+                            const matchingEra = retroProgress.eras.find(
+                              (e) => v.year >= e.def.minYear && v.year <= e.def.maxYear
+                            );
+                            return (
+                              <button
+                                type="button"
+                                className="retro-era-pill"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (matchingEra) {
+                                    setActiveRetroId(matchingEra.def.id);
+                                  }
+                                }}
+                                title={`View ${eraTag} Retro Milestone`}
+                              >
+                                <Clock size={9} /> {eraTag}
+                              </button>
+                            );
+                          })()}
                           {brandProgress && (
                             <button
                               type="button"
@@ -762,128 +809,264 @@ export const GarageView: React.FC<GarageViewProps> = ({
           </div>
         )
       ) : section === 'trophies' ? (
-        /* TROPHIES & USA BRAND CHECKLISTS TAB */
+        /* TROPHIES: MODERN USA BRANDS + RETRO & CLASSICS SUB-ACHIEVEMENTS */
         <div className="trophies-section">
-          {unlockedBrands.length > 0 && (
-            <div className="trophy-group">
-              <h2 className="trophy-group-heading">Unlocked Mastery</h2>
-              <div className="trophy-grid">
-                {unlockedBrands.map((b) => (
-                  <button
-                    key={b.def.id}
-                    type="button"
-                    className="trophy-card unlocked"
-                    onClick={() => setActiveChecklistBrandId(b.def.id)}
-                  >
-                    <div className="trophy-card-top">
-                      <span className="trophy-emblem unlocked">
-                        <Trophy size={18} />
-                      </span>
-                      <span className="trophy-pct-pill unlocked">100%</span>
-                    </div>
-                    <h3 className="trophy-card-brand">{b.def.brand}</h3>
-                    <p className="trophy-card-title">{b.def.achievementTitle}</p>
-                    <span className="trophy-card-count">
-                      All {b.totalCount} USA models scanned
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {inProgressBrands.length > 0 && (
-            <div className="trophy-group">
-              <h2 className="trophy-group-heading">In Progress</h2>
-              <div className="trophy-grid">
-                {inProgressBrands.map((b) => (
-                  <button
-                    key={b.def.id}
-                    type="button"
-                    className="trophy-card"
-                    onClick={() => setActiveChecklistBrandId(b.def.id)}
-                  >
-                    <div className="trophy-card-top">
-                      <span className="trophy-emblem">
-                        <Award size={18} />
-                      </span>
-                      <span className="trophy-pct-pill">
-                        {b.scannedCount}/{b.totalCount}
-                      </span>
-                    </div>
-                    <h3 className="trophy-card-brand">{b.def.brand}</h3>
-                    <p className="trophy-card-title">{b.def.achievementTitle}</p>
-                    <div className="oneui-bar-track" style={{ marginTop: 8 }}>
-                      <div
-                        className="oneui-bar-fill"
-                        style={{ width: `${b.percent}%` }}
-                      />
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {unlockedBrands.length === 0 && inProgressBrands.length === 0 && (
-            <section className="oneui-empty-squircle">
-              <div className="empty-badge-circle">
-                <Trophy size={26} />
-              </div>
-              <h2>Start a Brand Mastery Hunt</h2>
-              <p>
-                Scan every USA model from any car brand—like all 4 MINI models or
-                all 5 Teslas—to unlock its Mastery Trophy.
-              </p>
-              <button
-                type="button"
-                className="oneui-cta-primary"
-                onClick={onBackToScanner}
-              >
-                Open Scanner
-              </button>
-            </section>
-          )}
-
-          <div className="trophy-group">
-            <div className="trophy-group-header-row">
-              <h2 className="trophy-group-heading">
-                All USA Brand Checklists ({allBrandProgress.length})
-              </h2>
-              <button
-                type="button"
-                className="text-link-blue"
-                onClick={() => setShowAllBrands((s) => !s)}
-              >
-                {showAllBrands ? 'Hide' : 'Browse All'}
-              </button>
-            </div>
-
-            {showAllBrands && (
-              <div className="trophy-grid">
-                {allBrandProgress.map((b) => (
-                  <button
-                    key={b.def.id}
-                    type="button"
-                    className={`trophy-card ${b.unlocked ? 'unlocked' : ''}`}
-                    onClick={() => setActiveChecklistBrandId(b.def.id)}
-                  >
-                    <div className="trophy-card-top">
-                      <span className="trophy-card-brand">{b.def.brand}</span>
-                      <span
-                        className={`trophy-pct-pill ${
-                          b.unlocked ? 'unlocked' : ''
-                        }`}
-                      >
-                        {b.scannedCount}/{b.totalCount}
-                      </span>
-                    </div>
-                    <p className="trophy-card-title">{b.def.achievementTitle}</p>
-                  </button>
-                ))}
-              </div>
-            )}
+          <div className="trophy-subtoggle-row" role="tablist" aria-label="Trophy categories">
+            <button
+              type="button"
+              id="subtab-trophies-modern"
+              role="tab"
+              aria-selected={trophySubTab === 'modern'}
+              className={`trophy-subtoggle-pill ${
+                trophySubTab === 'modern' ? 'active' : ''
+              }`}
+              onClick={() => setTrophySubTab('modern')}
+            >
+              <Trophy size={13} /> Modern Brands ({unlockedBrands.length})
+            </button>
+            <button
+              type="button"
+              id="subtab-trophies-retro"
+              role="tab"
+              aria-selected={trophySubTab === 'retro'}
+              className={`trophy-subtoggle-pill ${
+                trophySubTab === 'retro' ? 'active' : ''
+              }`}
+              onClick={() => setTrophySubTab('retro')}
+            >
+              <Sparkles size={13} /> Retro &amp; Classics ({retroProgress.unlockedCount}/
+              {retroProgress.totalCount})
+            </button>
           </div>
+
+          {trophySubTab === 'modern' ? (
+            <>
+              {unlockedBrands.length > 0 && (
+                <div className="trophy-group">
+                  <h2 className="trophy-group-heading">Unlocked Mastery</h2>
+                  <div className="trophy-grid">
+                    {unlockedBrands.map((b) => (
+                      <button
+                        key={b.def.id}
+                        type="button"
+                        className="trophy-card unlocked"
+                        onClick={() => setActiveChecklistBrandId(b.def.id)}
+                      >
+                        <div className="trophy-card-top">
+                          <span className="trophy-emblem unlocked">
+                            <Trophy size={18} />
+                          </span>
+                          <span className="trophy-pct-pill unlocked">100%</span>
+                        </div>
+                        <h3 className="trophy-card-brand">{b.def.brand}</h3>
+                        <p className="trophy-card-title">{b.def.achievementTitle}</p>
+                        <span className="trophy-card-count">
+                          All {b.totalCount} USA models scanned
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {inProgressBrands.length > 0 && (
+                <div className="trophy-group">
+                  <h2 className="trophy-group-heading">In Progress</h2>
+                  <div className="trophy-grid">
+                    {inProgressBrands.map((b) => (
+                      <button
+                        key={b.def.id}
+                        type="button"
+                        className="trophy-card"
+                        onClick={() => setActiveChecklistBrandId(b.def.id)}
+                      >
+                        <div className="trophy-card-top">
+                          <span className="trophy-emblem">
+                            <Award size={18} />
+                          </span>
+                          <span className="trophy-pct-pill">
+                            {b.scannedCount}/{b.totalCount}
+                          </span>
+                        </div>
+                        <h3 className="trophy-card-brand">{b.def.brand}</h3>
+                        <p className="trophy-card-title">{b.def.achievementTitle}</p>
+                        <div className="oneui-bar-track" style={{ marginTop: 8 }}>
+                          <div
+                            className="oneui-bar-fill"
+                            style={{ width: `${b.percent}%` }}
+                          />
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {unlockedBrands.length === 0 && inProgressBrands.length === 0 && (
+                <section className="oneui-empty-squircle">
+                  <div className="empty-badge-circle">
+                    <Trophy size={26} />
+                  </div>
+                  <h2>Start a Brand Mastery Hunt</h2>
+                  <p>
+                    Scan every USA model from any car brand—like all 4 MINI models or
+                    all 5 Teslas—to unlock its Mastery Trophy.
+                  </p>
+                  <button
+                    type="button"
+                    className="oneui-cta-primary"
+                    onClick={onBackToScanner}
+                  >
+                    Open Scanner
+                  </button>
+                </section>
+              )}
+
+              <div className="trophy-group">
+                <div className="trophy-group-header-row">
+                  <h2 className="trophy-group-heading">
+                    All USA Brand Checklists ({allBrandProgress.length})
+                  </h2>
+                  <button
+                    type="button"
+                    className="text-link-blue"
+                    onClick={() => setShowAllBrands((s) => !s)}
+                  >
+                    {showAllBrands ? 'Hide' : 'Browse All'}
+                  </button>
+                </div>
+
+                {showAllBrands && (
+                  <div className="trophy-grid">
+                    {allBrandProgress.map((b) => (
+                      <button
+                        key={b.def.id}
+                        type="button"
+                        className={`trophy-card ${b.unlocked ? 'unlocked' : ''}`}
+                        onClick={() => setActiveChecklistBrandId(b.def.id)}
+                      >
+                        <div className="trophy-card-top">
+                          <span className="trophy-card-brand">{b.def.brand}</span>
+                          <span
+                            className={`trophy-pct-pill ${
+                              b.unlocked ? 'unlocked' : ''
+                            }`}
+                          >
+                            {b.scannedCount}/{b.totalCount}
+                          </span>
+                        </div>
+                        <p className="trophy-card-title">{b.def.achievementTitle}</p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Era & Decade Milestones */}
+              <div className="trophy-group">
+                <h2 className="trophy-group-heading">
+                  Era &amp; Decade Milestones ({retroProgress.eras.filter((e) => e.unlocked).length}/
+                  {retroProgress.eras.length})
+                </h2>
+                <div className="trophy-grid">
+                  {retroProgress.eras.map((era) => (
+                    <button
+                      key={era.def.id}
+                      type="button"
+                      className={`trophy-card retro-card ${
+                        era.unlocked ? 'unlocked' : ''
+                      }`}
+                      onClick={() => setActiveRetroId(era.def.id)}
+                    >
+                      <div className="trophy-card-top">
+                        <span
+                          className={`trophy-emblem ${
+                            era.unlocked ? 'unlocked' : ''
+                          }`}
+                        >
+                          {era.unlocked ? <Trophy size={18} /> : <Clock size={18} />}
+                        </span>
+                        <span
+                          className={`trophy-pct-pill ${
+                            era.unlocked ? 'unlocked' : ''
+                          }`}
+                        >
+                          {era.unlocked
+                            ? '100%'
+                            : `${era.scannedCount}/${era.totalCount}`}
+                        </span>
+                      </div>
+                      <h3 className="trophy-card-brand">{era.def.eraLabel}</h3>
+                      <p className="trophy-card-title">
+                        {era.def.achievementTitle}
+                      </p>
+                      <div className="oneui-bar-track" style={{ marginTop: 8 }}>
+                        <div
+                          className={`oneui-bar-fill ${
+                            era.unlocked ? 'fill-gold' : ''
+                          }`}
+                          style={{ width: `${era.percent}%` }}
+                        />
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Curated Classic Collector Sets */}
+              <div className="trophy-group">
+                <h2 className="trophy-group-heading">
+                  Curated Classic Sets ({retroProgress.sets.filter((s) => s.unlocked).length}/
+                  {retroProgress.sets.length})
+                </h2>
+                <div className="trophy-grid">
+                  {retroProgress.sets.map((set) => (
+                    <button
+                      key={set.def.id}
+                      type="button"
+                      className={`trophy-card retro-card ${
+                        set.unlocked ? 'unlocked' : ''
+                      }`}
+                      onClick={() => setActiveRetroId(set.def.id)}
+                    >
+                      <div className="trophy-card-top">
+                        <span
+                          className={`trophy-emblem ${
+                            set.unlocked ? 'unlocked' : ''
+                          }`}
+                        >
+                          {set.unlocked ? <Trophy size={18} /> : <Award size={18} />}
+                        </span>
+                        <span
+                          className={`trophy-pct-pill ${
+                            set.unlocked ? 'unlocked' : ''
+                          }`}
+                        >
+                          {set.unlocked
+                            ? '100%'
+                            : `${set.scannedCount}/${set.totalCount}`}
+                        </span>
+                      </div>
+                      <h3 className="trophy-card-brand">{set.def.categoryLabel}</h3>
+                      <p className="trophy-card-title">
+                        {set.def.achievementTitle}
+                      </p>
+                      <div className="oneui-bar-track" style={{ marginTop: 8 }}>
+                        <div
+                          className={`oneui-bar-fill ${
+                            set.unlocked ? 'fill-gold' : ''
+                          }`}
+                          style={{ width: `${set.percent}%` }}
+                        />
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
         </div>
       ) : (
         /* FRIENDS & UNIQUE FRIEND CODE TAB */
@@ -1148,6 +1331,14 @@ export const GarageView: React.FC<GarageViewProps> = ({
           progress={activeChecklist}
           onSelectVehicle={(v) => setSelectedVehicle(v)}
           onClose={() => setActiveChecklistBrandId(null)}
+        />
+      )}
+
+      {activeRetro && (
+        <RetroChecklistModal
+          progress={activeRetro}
+          onSelectVehicle={(v) => setSelectedVehicle(v)}
+          onClose={() => setActiveRetroId(null)}
         />
       )}
 

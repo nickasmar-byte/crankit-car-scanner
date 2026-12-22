@@ -49,6 +49,10 @@ import {
   type BrandAchievementProgress,
 } from './data/usBrandModels';
 import {
+  findNewlyUnlockedRetroAchievement,
+  type RetroAchievementProgress,
+} from './data/retroAchievements';
+import {
   buildProfileGarageSnapshot,
   FRIEND_CODE_RE,
   generateFriendCode,
@@ -58,6 +62,7 @@ import {
 import { ScannerHud } from './components/ScannerHud';
 import { GarageView } from './components/GarageView';
 import { QuickLookupModal } from './components/QuickLookupModal';
+import { RetroChecklistModal } from './components/RetroChecklistModal';
 import { VisionSettingsModal } from './components/VisionSettingsModal';
 import { BrandChecklistModal } from './components/BrandChecklistModal';
 import { PublicGarageModal } from './components/PublicGarageModal';
@@ -176,11 +181,15 @@ export default function App() {
   const [savedThisScan, setSavedThisScan] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
 
-  // Brand Achievement Unlock Banner & Quick Modal
+  // Brand & Retro Achievement Unlock Banner & Quick Modal
   const [unlockedToast, setUnlockedToast] =
     useState<BrandAchievementProgress | null>(null);
   const [inspectingAchievement, setInspectingAchievement] =
     useState<BrandAchievementProgress | null>(null);
+  const [unlockedRetroToast, setUnlockedRetroToast] =
+    useState<RetroAchievementProgress | null>(null);
+  const [inspectingRetro, setInspectingRetro] =
+    useState<RetroAchievementProgress | null>(null);
 
   const [garageVehicles, setGarageVehicles] = useState<SavedVehicle[]>([]);
   const [garageLandmarks, setGarageLandmarks] = useState<SavedLandmark[]>([]);
@@ -1168,13 +1177,22 @@ export default function App() {
           favorite: false,
           createdAt: new Date(),
         };
-        const afterProgress = computeBrandProgressForMake(activeScan.make, [
-          ...garageVehicles,
-          simulatedNext,
-        ]);
+        const nextVehicles = [...garageVehicles, simulatedNext];
+        const afterProgress = computeBrandProgressForMake(
+          activeScan.make,
+          nextVehicles
+        );
+        const newlyUnlockedRetro = findNewlyUnlockedRetroAchievement(
+          garageVehicles,
+          nextVehicles
+        );
 
         if (beforeProgress && !beforeProgress.unlocked && afterProgress?.unlocked) {
           setUnlockedToast(afterProgress);
+          playAchievementFanfare(soundEnabled);
+          triggerHaptic([30, 50, 30, 50, 75], soundEnabled);
+        } else if (newlyUnlockedRetro) {
+          setUnlockedRetroToast(newlyUnlockedRetro);
           playAchievementFanfare(soundEnabled);
           triggerHaptic([30, 50, 30, 50, 75], soundEnabled);
         } else {
@@ -1407,6 +1425,48 @@ export default function App() {
         </div>
       )}
 
+      {unlockedRetroToast && (
+        <div className="achievement-toast" role="status" aria-live="polite">
+          <div className="achievement-toast-left">
+            <span className="trophy-emblem unlocked">
+              <Trophy size={17} />
+            </span>
+            <div>
+              <span className="achievement-eyebrow">
+                {unlockedRetroToast.kind === 'era'
+                  ? 'ERA MILESTONE UNLOCKED'
+                  : 'RETRO SET UNLOCKED'}
+              </span>
+              <span className="achievement-title">
+                {unlockedRetroToast.def.achievementTitle} ·{' '}
+                {unlockedRetroToast.kind === 'era'
+                  ? unlockedRetroToast.def.eraLabel
+                  : unlockedRetroToast.def.categoryLabel}
+              </span>
+            </div>
+          </div>
+          <div className="achievement-toast-actions">
+            <button
+              type="button"
+              className="oneui-pill-blue-sm"
+              onClick={() => {
+                setInspectingRetro(unlockedRetroToast);
+                setUnlockedRetroToast(null);
+              }}
+            >
+              View
+            </button>
+            <button
+              type="button"
+              className="text-link-muted"
+              onClick={() => setUnlockedRetroToast(null)}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
+
       {authFallback && activeTab === 'scanner' && (
         <div className="global-toast auth-toast" role="alert">
           <span>{authFallback.reason}</span>
@@ -1587,6 +1647,13 @@ export default function App() {
         <BrandChecklistModal
           progress={inspectingAchievement}
           onClose={() => setInspectingAchievement(null)}
+        />
+      )}
+
+      {inspectingRetro && (
+        <RetroChecklistModal
+          progress={inspectingRetro}
+          onClose={() => setInspectingRetro(null)}
         />
       )}
 

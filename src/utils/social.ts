@@ -6,6 +6,7 @@ import type {
   UserProfile,
 } from '../types';
 import { computeAllBrandProgress } from '../data/usBrandModels';
+import { computeAllRetroProgress } from '../data/retroAchievements';
 
 export const APP_PUBLIC_ORIGIN = 'https://crankit.cloud.run';
 export const APK_DOWNLOAD_URL = 'https://crankit.cloud.run/downloads/CrankIt-v1.0.0.apk';
@@ -95,6 +96,11 @@ export function buildProfileGarageSnapshot(
     .filter((b) => b.unlocked)
     .map((b) => b.def.brand.slice(0, 40))
     .slice(0, 40);
+  const retroProgress = computeAllRetroProgress(vehicles);
+  const totalTrophiesUnlocked = Math.min(
+    100,
+    masteredBrands.length + retroProgress.unlockedCount
+  );
 
   // Keep up to 12 most recent vehicles; cap thumbnail payload so profile doc stays fast & light
   const recentVehicles: PublicVehicleSummary[] = sorted.slice(0, 12).map((v, idx) => {
@@ -131,7 +137,7 @@ export function buildProfileGarageSnapshot(
     vehicleCount: vehicles.length,
     landmarkCount: landmarks.length,
     totalGarageValue,
-    trophiesUnlocked: masteredBrands.length,
+    trophiesUnlocked: totalTrophiesUnlocked,
     masteredBrands,
     recentVehicles,
   };

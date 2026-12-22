@@ -3247,3 +3247,81 @@ button {
   color: #5eeeff;
 }
 
+/* ============================================================
+   RETRO & CLASSIC SUB-ACHIEVEMENTS UI
+   ============================================================ */
+.trophy-subtoggle-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 5px;
+  border-radius: 18px;
+  background: rgba(16, 15, 28, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  margin-bottom: 14px;
+}
+
+.trophy-subtoggle-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 13px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.trophy-subtoggle-pill.active {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 42, 133, 0.24),
+    rgba(255, 140, 66, 0.22)
+  );
+  border-color: rgba(255, 174, 219, 0.34);
+  color: #ffffff;
+}
+
+.retro-era-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(62, 242, 255, 0.32);
+  background: rgba(62, 242, 255, 0.11);
+  color: #79f6ff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.retro-era-pill:hover {
+  background: rgba(62, 242, 255, 0.2);
+}
+
+.trophy-card.retro-card {
+  background: linear-gradient(
+    145deg,
+    rgba(22, 18, 38, 0.92),
+    rgba(16, 22, 36, 0.92)
+  );
+  border-color: rgba(94, 238, 255, 0.16);
+}
+
+.trophy-card.retro-card.unlocked {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 168, 66, 0.18),
+    rgba(255, 42, 133, 0.16)
+  );
+  border-color: rgba(255, 198, 110, 0.44);
+}
+
+
