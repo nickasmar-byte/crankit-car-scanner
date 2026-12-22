@@ -1555,6 +1555,12 @@ app.get('/.well-known/assetlinks.json', (_req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=300');
   res.sendFile(path.join(distDir, '.well-known', 'assetlinks.json'));
 });
+app.get('/downloads/CrankIt-v1.0.0.apk', (_req, res) => {
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.setHeader('Content-Disposition', 'attachment; filename="CrankIt-v1.0.0.apk"');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.sendFile(path.join(distDir, 'downloads', 'CrankIt-v1.0.0.apk'));
+});
 app.use(express.static(distDir));
 app.get('*', (_req, res) => {
   res.sendFile(path.join(distDir, 'index.html'));
