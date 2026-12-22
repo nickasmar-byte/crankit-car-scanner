@@ -1,6 +1,11 @@
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  compositeCarOntoStudio,
+  readStudioCacheFromGcs,
+  writeStudioCacheToGcs,
+} from './studioCompositor.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1262,7 +1267,12 @@ async function resolveWikimediaStockUrl(make, model, year) {
   return null;
 }
 
-async function fetchStockPhotoPayload(make, model, year, bodyType) {
+async function fetchStockPhotoPayload(make, model, year, bodyType, gcsKey) {
+  const gcsCached = await readStudioCacheFromGcs(gcsKey);
+  if (gcsCached) {
+    return gcsCached;
+  }
+
   const imageUrl = await resolveWikimediaStockUrl(make, model, year);
   if (imageUrl && isAllowedWikimediaUrl(imageUrl)) {
     const controller = new AbortController();
@@ -1277,8 +1287,25 @@ async function fetchStockPhotoPayload(make, model, year, bodyType) {
         if (/^image\/(jpeg|png|webp)/i.test(ct)) {
           const ab = await resp.arrayBuffer();
           if (ab.byteLength > 1000 && ab.byteLength <= 1_500_000) {
+            const rawBuf = Buffer.from(ab);
+            try {
+              const studioBuf = await compositeCarOntoStudio(rawBuf);
+              if (studioBuf && studioBuf.length > 1000) {
+                writeStudioCacheToGcs(gcsKey, studioBuf);
+                return {
+                  buffer: studioBuf,
+                  contentType: 'image/jpeg',
+                  isFallback: false,
+                };
+              }
+            } catch (compErr) {
+              console.warn(
+                'Studio compositing fallback to raw stock photo:',
+                compErr instanceof Error ? compErr.message : compErr
+              );
+            }
             return {
-              buffer: Buffer.from(ab),
+              buffer: rawBuf,
               contentType: ct.split(';')[0].trim(),
               isFallback: false,
             };
@@ -1309,7 +1336,8 @@ app.get('/api/stock-photo', async (req, res) => {
     return res.status(400).json({ error: 'Vehicle make or model is required.' });
   }
 
-  const cacheKey = `${year}|${make.toLowerCase()}|${model.toLowerCase()}|${bodyType.toLowerCase()}`;
+  const gcsKey = `${year}|${make.toLowerCase()}|${model.toLowerCase()}`;
+  const cacheKey = `${gcsKey}|${bodyType.toLowerCase()}`;
   const now = Date.now();
   const cached = stockPhotoCache.get(cacheKey);
   if (cached && now - cached.cachedAt < cached.ttlMs) {
@@ -1322,12 +1350,12 @@ app.get('/api/stock-photo', async (req, res) => {
   }
 
   try {
-    let inflight = stockPhotoInflight.get(cacheKey);
+    let inflight = stockPhotoInflight.get(gcsKey);
     if (!inflight) {
-      inflight = fetchStockPhotoPayload(make, model, year, bodyType).finally(() => {
-        stockPhotoInflight.delete(cacheKey);
+      inflight = fetchStockPhotoPayload(make, model, year, bodyType, gcsKey).finally(() => {
+        stockPhotoInflight.delete(gcsKey);
       });
-      stockPhotoInflight.set(cacheKey, inflight);
+      stockPhotoInflight.set(gcsKey, inflight);
     }
 
     const result = await inflight;

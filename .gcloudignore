@@ -17,3 +17,13 @@ upload/
 .local/
 android-twa/
 nickasmar-byte/
+node_modules/onnxruntime-web/dist/*.map
+node_modules/onnxruntime-web/dist/*.jsep.*
+node_modules/onnxruntime-web/dist/*.jspi.*
+node_modules/onnxruntime-web/dist/*.asyncify.*
+node_modules/onnxruntime-web/dist/*webgpu*
+node_modules/onnxruntime-web/dist/*webgl*
+node_modules/onnxruntime-web/dist/ort.all.*
+node_modules/onnxruntime-web/dist/ort.bundle.*
+node_modules/onnxruntime-web/dist/ort.js
+node_modules/onnxruntime-web/dist/ort.mjs

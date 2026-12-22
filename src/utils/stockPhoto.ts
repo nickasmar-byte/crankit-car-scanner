@@ -18,5 +18,6 @@ export function buildStockCarPhotoUrl({
     params.set('year', String(Math.round(year)));
   }
   if (bodyType) params.set('bodyType', bodyType.trim());
+  params.set('v', '2');
   return `/api/stock-photo?${params.toString()}`;
 }
