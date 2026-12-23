@@ -1444,61 +1444,37 @@ async function resolveWikimediaStockUrl(make, model, year) {
 }
 
 async function fetchStockPhotoPayload(make, model, year, bodyType, gcsKey) {
-  const {
-    compositeCarOntoStudio,
-    readStudioCacheFromGcs,
-    writeStudioCacheToGcs,
-  } = await loadStudioCompositor();
+  try {
+    const {
+      generateUniformStudioVehicle,
+      readStudioCacheFromGcs,
+      writeStudioCacheToGcs,
+    } = await loadStudioCompositor();
 
-  const gcsCached = await readStudioCacheFromGcs(gcsKey);
-  if (gcsCached) {
-    return gcsCached;
-  }
-
-  const imageUrl = await resolveWikimediaStockUrl(make, model, year);
-  if (imageUrl && isAllowedWikimediaUrl(imageUrl)) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 7000);
-    try {
-      const resp = await fetch(imageUrl, {
-        signal: controller.signal,
-        headers: { 'User-Agent': WIKIMEDIA_UA },
-      });
-      if (resp.ok) {
-        const ct = resp.headers.get('content-type') || 'image/jpeg';
-        if (/^image\/(jpeg|png|webp)/i.test(ct)) {
-          const ab = await resp.arrayBuffer();
-          if (ab.byteLength > 1000 && ab.byteLength <= 1_500_000) {
-            const rawBuf = Buffer.from(ab);
-            try {
-              const studioBuf = await compositeCarOntoStudio(rawBuf);
-              if (studioBuf && studioBuf.length > 1000) {
-                writeStudioCacheToGcs(gcsKey, studioBuf);
-                return {
-                  buffer: studioBuf,
-                  contentType: 'image/jpeg',
-                  isFallback: false,
-                };
-              }
-            } catch (compErr) {
-              console.warn(
-                'Studio compositing fallback to raw stock photo:',
-                compErr instanceof Error ? compErr.message : compErr
-              );
-            }
-            return {
-              buffer: rawBuf,
-              contentType: ct.split(';')[0].trim(),
-              isFallback: false,
-            };
-          }
-        }
-      }
-    } catch {
-      // Fall back to studio SVG
-    } finally {
-      clearTimeout(timer);
+    const gcsCached = await readStudioCacheFromGcs(gcsKey);
+    if (gcsCached) {
+      return gcsCached;
     }
+
+    const studioBuf = await generateUniformStudioVehicle({
+      make,
+      model,
+      year,
+      bodyType,
+    });
+    if (studioBuf && studioBuf.length > 1000) {
+      writeStudioCacheToGcs(gcsKey, studioBuf);
+      return {
+        buffer: studioBuf,
+        contentType: 'image/jpeg',
+        isFallback: false,
+      };
+    }
+  } catch (err) {
+    console.warn(
+      'Vertex studio render fallback to SVG:',
+      err instanceof Error ? err.message : err
+    );
   }
 
   return buildStudioFallbackSvg(make, model, year, bodyType);
